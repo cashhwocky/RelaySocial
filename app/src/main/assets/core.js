@@ -23,6 +23,8 @@ const MIME_EXT={"image/jpeg":"jpg","image/png":"png","image/webp":"webp","video/
 const cleanMime=type=>String(type||"").split(";")[0].toLowerCase();
 const storagePath=p=>p.split("/").map(encodeURIComponent).join("/");
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
+// Messages are supplied oldest-first. A Flick has its own Opened/Delivered status.
+const latestReceiptMessageId=(messages,userId)=>{for(let i=messages.length-1;i>=0;i--){const m=messages[i];if(m.sender_id===userId&&!m.flick)return m.id;}return null;};
 class Api {
  constructor(config,transport=global.fetch.bind(global)){
   this.url=config.url.replace(/\/$/,"");this.key=config.publishableKey;this.transport=transport;this.session=null;this.refreshing=null;this.media=new Map();
@@ -68,21 +70,23 @@ class Api {
  async patch(table,params,body){return this.http("/rest/v1/"+table+"?"+new URLSearchParams(params),{method:"PATCH",body,headers:{Prefer:"return=representation"}});}
  async delete(table,params){return this.http("/rest/v1/"+table+"?"+new URLSearchParams(params),{method:"DELETE"});}
  async rpc(name,p={}){return this.http("/rest/v1/rpc/"+name,{method:"POST",body:p});}
- async upload(file,prefix){
+ async upload(file,prefix,bucket="relay-media"){
   const mime=cleanMime(file.type),ext=MIME_EXT[mime];
   if(!ext)throw new Error("That file type isn't supported.");
   if(file.size>20*1024*1024)throw new Error("Attachments must be 20 MB or smaller.");
   const path=prefix+"/"+crypto.randomUUID()+"."+ext;
-  await this.http("/storage/v1/object/relay-media/"+storagePath(path),{method:"POST",body:file,binary:true,headers:{"Content-Type":mime,"x-upsert":"false"}});
+  await this.http("/storage/v1/object/"+bucket+"/"+storagePath(path),{method:"POST",body:file,binary:true,headers:{"Content-Type":mime,"x-upsert":"false"}});
   return {path,kind:mime.split("/")[0],mime};
  }
- async mediaUrl(path){
-  if(this.media.has(path))return this.media.get(path);
-  const promise=this.http("/storage/v1/object/authenticated/relay-media/"+storagePath(path),{binary:true}).then(blob=>{const u=URL.createObjectURL(blob);this.media.set(path,u);return u;}).catch(e=>{this.media.delete(path);throw e;});
-  this.media.set(path,promise);return promise;
+ async mediaUrl(path,bucket="relay-media"){
+  const key=bucket+"/"+path;
+  if(this.media.has(key))return this.media.get(key);
+  const session=this.session;
+  const promise=this.http("/storage/v1/object/authenticated/"+bucket+"/"+storagePath(path),{binary:true}).then(blob=>{if(!this.session||this.session.user?.id!==session?.user?.id)throw new Error("Session changed");const u=URL.createObjectURL(blob);this.media.set(key,u);return u;}).catch(e=>{this.media.delete(key);throw e;});
+  this.media.set(key,promise);return promise;
  }
 }
-const exports={Api,escapeHtml,validName,validUUID,emailFor,normalizeAvatar,avatarDefaults,AV_OPTIONS,cleanMime,storagePath,wait};
+const exports={Api,escapeHtml,validName,validUUID,emailFor,normalizeAvatar,avatarDefaults,AV_OPTIONS,cleanMime,storagePath,wait,latestReceiptMessageId};
 if(typeof module!=="undefined"&&module.exports)module.exports=exports;
 else global.RelayCore=exports;
 })(typeof window!=="undefined"?window:globalThis);

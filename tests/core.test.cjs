@@ -17,3 +17,10 @@ test('open registration sends age confirmation without an invite and logs in',as
  await api.register({username:'relay_friend',password:'fictional-test-password',display_name:'Test',age_confirmed:true});
  const body=JSON.parse(seen[0].opts.body);assert(seen[0].url.endsWith('/functions/v1/register'));assert.equal(body.age_confirmed,true);assert.equal(Object.hasOwn(body,'invite_code'),false);assert.equal(seen.length,2);
 });
+
+test('only one latest outgoing regular message receives chat status',()=>{
+ const m=[{id:'first',sender_id:uid},{id:'second',sender_id:uid},{id:'incoming',sender_id:'peer'},{id:'flick',sender_id:uid,flick:true}];
+ assert.equal(C.latestReceiptMessageId(m,uid),'second');
+ assert.equal(C.latestReceiptMessageId(m,'peer'),'incoming');
+ assert.equal(C.latestReceiptMessageId(m,'unknown'),null);
+});

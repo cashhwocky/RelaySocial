@@ -43,7 +43,7 @@ people=[
 chats=[dict(id=uid(10+n),owner=uid(1),kind='group' if n==3 else 'direct',name='Friday crew' if n==3 else '',created_at=time(1440)) for n in range(1,5)]
 members=[]
 for c,ids in zip(chats,[[1,2],[1,3],[1,2,3,4],[1,5]]):
-    for n in ids: members.append(dict(conversation_id=c['id'],user_id=uid(n),status='accepted',invited_by=uid(1),last_read_at=time(70)))
+    for n in ids: members.append(dict(conversation_id=c['id'],user_id=uid(n),status='accepted',invited_by=uid(1),last_read_at=time(5)))
 def msg(n,chat,sender,body,mins,flick=False): return dict(id=uid(100+n),conversation_id=chats[chat]['id'],sender_id=uid(sender),body=body,kind='image' if flick else 'text',created_at=time(mins),media_path=('chat/x/y/'+str(n)+'.jpg') if flick else None,flick=flick)
 messages=[
     msg(1,0,2,'Are we still meeting Friday?',34),msg(2,0,1,'Yeah! I have a new playlist for the ride.',27),
@@ -55,6 +55,7 @@ posts=[dict(id=uid(201),author_id=uid(2),kind='moment',body='golden hour hits di
        dict(id=uid(203),author_id=uid(3),kind='moment',body='Today was a good day.',created_at=time(55),media_path=None,media_kind=None)]
 friends=[dict(id=uid(30+n),requester=uid(1),recipient=uid(n),status='accepted',created_at=time(1000)) for n in range(2,6)]
 data={'profiles':people,'friendships':friends,'blocks':[],'conversations':chats,'conversation_members':members,'posts':posts,'reactions':[dict(post_id=uid(201),user_id=uid(3))],'calls':[],'call_members':[],'comments':[]}
+walls={}
 session=dict(access_token='fixture-token',refresh_token='fixture-refresh',expires_in=3600,expires_at=int(datetime.now().timestamp())+3600,user={'id':uid(1)})
 def intercept(route):
     req=route.request
@@ -79,6 +80,13 @@ def intercept(route):
         uidq=json.loads(req.post_data or '{}').get('p_user'); x=next((x for x in people if x['id']==uidq),None)
         value=dict(x,bio='matcha addict 🍵 · film photos · DM for playlists',friends=128,photos=[dict(id=uid(400+i),media_path=f'profile/x/{i}.png',created_at=time(60*i)) for i in range(1,7)]) if x else None
     elif p=='/rest/v1/rpc/my_sparks': value=[dict(conversation_id=chats[0]['id'],days=87,ends_soon=False),dict(conversation_id=chats[3]['id'],days=3,ends_soon=True)]
+    elif p=='/rest/v1/rpc/set_chat_background':
+        b=json.loads(req.post_data); cid=b['p_conversation']
+        walls[cid]=dict(conversation_id=cid,background=b['p_background'],media_path=b.get('p_media_path'),updated_by=uid(1))
+        value=[walls[cid]]
+    elif p.endswith('/chat_backgrounds'):
+        cid=q.get('conversation_id',['eq.'])[0][3:]
+        value=[walls[cid]] if cid in walls else []
     elif p.startswith('/rest/v1/rpc/'): value=None
     elif p.endswith('/messages'):
         rows=messages
@@ -116,11 +124,28 @@ with sync_playwright() as p:
     page.locator('.hot2.flick').first.click()
     page.wait_for_selector('#message-list .flick-tile')
     page.wait_for_timeout(700)
+    assert page.locator('.read-receipt').count()==1, 'Only the latest outgoing message should show a receipt'
+    assert page.locator('.read-receipt').inner_text().endswith('Read')
     page.screenshot(path=str(OUT/'03-chat.png'))
+    # Emulate IME resize with a tall chat and verify input focus pins the list bottom.
+    page.set_viewport_size({'width':393,'height':510})
+    page.locator('#message-list').evaluate('(el)=>{el.scrollTop=0}')
+    page.locator('#message-input').focus()
+    page.wait_for_timeout(650)
+    page.wait_for_function("(()=>{const el=document.getElementById('message-list');return el.scrollHeight-el.clientHeight-el.scrollTop<3})()")
+    page.locator('#message-input').blur()
+    page.set_viewport_size({'width':393,'height':846})
+    page.wait_for_timeout(300)
     page.locator('[data-action=chat-style]').first.click()
     page.wait_for_selector('.walls')
     page.wait_for_timeout(500)
     page.screenshot(path=str(OUT/'13-chat-style.png'))
+    page.locator('[data-action=set-wall][data-id="'+chats[0]['id']+'|violet"]').click()
+    page.wait_for_selector('.chat-wall.wall-violet',state='attached')
+    assert walls[chats[0]['id']]['background']=='violet'
+    # The other participant changes it; normal polling must update the open chat.
+    walls[chats[0]['id']]=dict(conversation_id=chats[0]['id'],background='mint',media_path=None,updated_by=uid(2))
+    page.wait_for_selector('.chat-wall.wall-mint',state='attached',timeout=12000)
     page.locator('[data-action=close-modal]').first.click()
     page.wait_for_timeout(300)
     page.locator('.flick-tile.fresh').click()

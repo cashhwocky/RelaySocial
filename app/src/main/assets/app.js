@@ -61,18 +61,60 @@ function petSvg(kind,color){
 function petBuddy(p,size=""){const v=C.normalizeAvatar(p?.avatar||{});if(!v.pet||v.pet==="none")return "";return '<span class="pet-buddy '+size+'" title="'+esc(PET_NAMES[v.pet]||"Pet")+'">'+petSvg(v.pet,v.petColor)+'</span>';}
 const WALLS=[["none","AMOLED"],["graphite","Graphite"],["ember","Ember glow"],["violet","Violet haze"],["mint","Mint glow"],["dusk","Dusk"],["ocean","Deep sea"],["sunset","Sunset"],["dots","Dots"],["grid","Grid"],["stars","Starfield"],["waves","Waves"]];
 const FRIEND_EMOJIS=["💛","🔥","😎","👑","🫶","😂","🌙","⭐","🍕","👻","🐸","💀"];
-function wallInfo(cid){const own=cid&&chatPref(cid).bg;const k=own||prefs.chatBg||"none";let img="";if(k==="img"){try{img=localStorage.getItem("relay-chatbgimg-"+(own?cid:"global"))||"";}catch{}}return {k:img||k!=="img"?k:"none",img};}
-function chatWall(cid){const w=wallInfo(cid);return '<div class="chat-wall wall-'+esc(w.k)+'"'+(w.img?' style="background-image:linear-gradient(#0000004d,#000000a6),url('+w.img+')"':"")+' aria-hidden="true"></div>';}
+// Old per-device choices remain local until explicitly shared. Shared settings take precedence.
+const WALL_BUCKET="relay-chat-backgrounds";
+let sharedWall=null,wallSeq=0,wallSaving=false;
+const validWall=k=>WALLS.some(([id])=>id===k)||k==="img";
+const localWallPhoto=cid=>{try{const data=localStorage.getItem("relay-chatbgimg-"+(cid||"global"))||"";return /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(data)?data:"";}catch{return "";}};
+function localWallInfo(cid){const own=cid&&chatPref(cid).bg;const k=own||prefs.chatBg||"none";const img=k==="img"?localWallPhoto(own?cid:"global"):"";return {k:validWall(k)&&(k!=="img"||img)?k:"none",img};}
+function wallInfo(cid){const w=sharedWall?.cid===cid?sharedWall:null;if(w?.row){const k=w.row.background;if(k==="default")return localWallInfo("");if(k==="img")return {k:w.img?"img":"none",img:w.img||""};return {k:validWall(k)?k:"none",img:""};}return localWallInfo(cid);}
+const wallStyle=(img,shade=false)=>img?' style="background-image:'+(shade?'linear-gradient(#0000004d,#000000a6),':'')+'url(&quot;'+esc(img)+'&quot;)"':"";
+function chatWall(cid){const w=wallInfo(cid);return '<div class="chat-wall wall-'+esc(w.k)+'"'+wallStyle(w.img,true)+' aria-hidden="true"></div>';}
 function refreshWall(){const el=document.querySelector(".chat-wall");if(el&&state.chat)el.outerHTML=chatWall(state.chat.id);}
+async function loadSharedWall(cid){
+ if(!cid||wallSaving||state.chat?.id!==cid||state.view!=="chat")return;
+ const seq=++wallSeq,user=uid();
+ try{
+  const rows=await api.get("chat_backgrounds",{conversation_id:"eq."+cid,select:"conversation_id,background,media_path,updated_by",limit:"1"});
+  if(seq!==wallSeq||uid()!==user||state.chat?.id!==cid||state.view!=="chat")return;
+  const row=rows?.[0]||null,old=sharedWall?.cid===cid?sharedWall:null;
+  if(old&&old.row?.background===row?.background&&old.row?.media_path===row?.media_path&&(row?.background!=="img"||old.img))return;
+  let img="";if(row?.background==="img"&&row.media_path){try{img=await api.mediaUrl(row.media_path,WALL_BUCKET);}catch{}}
+  if(seq!==wallSeq||uid()!==user||state.chat?.id!==cid||state.view!=="chat")return;
+  sharedWall={cid,row,img};refreshWall();
+ }catch{/* Older clients/backends and transient network failures keep the current wallpaper. */}
+}
+async function setSharedWall(cid,k,photo=null){
+ if(wallSaving)return;
+ if(state.chat?.id!==cid||state.view!=="chat")throw new Error("Open the chat before sharing a background.");
+ if(k!=="default"&&!validWall(k))throw new Error("Invalid background.");
+ const user=uid();wallSaving=true;const seq=++wallSeq;
+ try{
+  let path=null;
+  if(k==="img"){if(!photo||photo.type!=="image/jpeg"||photo.size>2097152)throw new Error("Choose a smaller photo.");
+   toast("Sharing background…");const media=await api.upload(photo,"background/"+cid+"/"+user,WALL_BUCKET);path=media.path;}
+  if(uid()!==user)throw new Error("Session changed");
+  const result=await api.rpc("set_chat_background",{p_conversation:cid,p_background:k,p_media_path:path});
+  const row=Array.isArray(result)?result[0]:result;
+  if(!row||row.conversation_id!==cid)throw new Error("Couldn't save shared background.");
+  let img="";if(path){try{img=await api.mediaUrl(path,WALL_BUCKET);}catch{}}
+  if(seq===wallSeq&&uid()===user&&state.chat?.id===cid&&state.view==="chat"){sharedWall={cid,row,img};setChatPref(cid,"bg","");refreshWall();if(state.modal==="chat-style")chatStyleSheet(cid);}
+  hap("confirm");toast(k==="default"?"Shared background reset":"Background shared with this chat");
+ }finally{wallSaving=false;}
+}
 function refreshChatHead(){const b=document.querySelector(".chat-who b");if(b&&state.chat)b.innerHTML=esc(titleFor(state.chat))+friendEmoji(state.chat);}
 function chatStyleSheet(cid){
- const cp=chatPref(cid),cur=cid?(cp.bg||""):(prefs.chatBg||"none"),c=cid&&state.conversations.find(x=>x.id===cid);
- let img="";try{img=localStorage.getItem("relay-chatbgimg-"+(cid||"global"))||"";}catch{}
+ const cp=chatPref(cid),shared=cid&&sharedWall?.cid===cid?sharedWall.row:null,cur=cid?(shared?.background==="default"?"":shared?.background||cp.bg||""):(prefs.chatBg||"none"),c=cid&&state.conversations.find(x=>x.id===cid);
+ const img=cid?(wallInfo(cid).img||""):localWallPhoto("");
  const opt=(k,l)=>'<button class="wall-opt '+(cur===k?"on":"")+'" data-action="set-wall" data-id="'+esc((cid||"")+"|"+k)+'"><span class="wall-prev wall-'+k+'"></span><small>'+esc(l)+'</small></button>';
- sheet(cid?"Chat style":"Default chat background",'<div class="lbl">Background</div><div class="walls">'+(cid?'<button class="wall-opt '+(!cur?"on":"")+'" data-action="set-wall" data-id="'+esc(cid)+'|"><span class="wall-prev wall-'+esc(wallInfo("").k)+'"></span><small>Default</small></button>':"")+WALLS.map(([k,l])=>opt(k,l)).join("")+'<button class="wall-opt '+(cur==="img"?"on":"")+'" data-action="pick-wall" data-id="'+esc(cid||"")+'"><span class="wall-prev wall-pick"'+(img?' style="background-image:url('+img+')"':"")+'>'+(img?"":icon("image"))+'</span><small>'+(img?"Your photo":"Pick a photo")+'</small></button></div>'+(img&&cur==="img"?'<button class="linkbtn" data-action="pick-wall" data-id="'+esc(cid||"")+'">Choose a different photo</button>':"")+
+ sheet(cid?"Chat style":"Default chat background",'<div class="lbl">Background</div>'+(cid?'<p class="muted wall-share-note">Choosing a background shares it with everyone in this chat. Your default wallpaper stays private.</p>':"")+'<div class="walls">'+(cid?'<button class="wall-opt '+(!cur?"on":"")+'" data-action="set-wall" data-id="'+esc(cid)+'|"><span class="wall-prev wall-'+esc(wallInfo("").k)+'"></span><small>Default</small></button>':"")+WALLS.map(([k,l])=>opt(k,l)).join("")+'<button class="wall-opt '+(cur==="img"?"on":"")+'" data-action="pick-wall" data-id="'+esc(cid||"")+'"><span class="wall-prev wall-pick"'+(img?wallStyle(img):"")+'>'+(img?"":icon("image"))+'</span><small>'+(img?"Your photo":"Pick a photo")+'</small></button></div>'+(img&&cur==="img"?'<button class="linkbtn" data-action="pick-wall" data-id="'+esc(cid||"")+'">Choose a different photo</button>':"")+(cid&&!shared&&cp.bg==="img"&&localWallPhoto(cid)?'<button class="linkbtn" data-action="share-local-wall" data-id="'+esc(cid)+'">Share your current device photo</button>':"")+
  (c?'<div class="lbl">Friend emoji</div><div class="emoji-row">'+FRIEND_EMOJIS.map(e=>'<button class="emo '+(cp.emoji===e?"on":"")+'" data-action="set-emoji" data-id="'+esc(cid+"|"+e)+'">'+e+'</button>').join("")+'<button class="emo none '+(!cp.emoji?"on":"")+'" data-action="set-emoji" data-id="'+esc(cid)+'|" aria-label="No emoji">✕</button></div><div class="lbl">Nickname · only you see it</div><form id="nick-form" class="row"><input type="hidden" name="cid" value="'+esc(cid)+'"><label class="field grow"><input name="nick" maxlength="40" value="'+esc(cp.nick||"")+'" placeholder="'+esc(titleBase(c))+'"></label><button class="btn inline" type="submit">Save</button></form>'+prefRowHtml("toggle-pin",cid,"pin","Pin to top","Keep this chat above the others",!!cp.pinned):'<p class="muted" style="margin-top:12px">Used for every chat that doesn’t have its own background. Set one per chat from the palette button in a chat.</p>'),"chat-style");
 }
-function pickWall(cid){const inp=document.createElement("input");inp.type="file";inp.accept="image/*";inp.onchange=()=>{const f=inp.files?.[0];if(!f)return;const url=URL.createObjectURL(f),im=new Image();im.onload=()=>{try{const sc=Math.min(1,1080/Math.max(im.width,im.height)),cv=document.createElement("canvas");cv.width=Math.round(im.width*sc);cv.height=Math.round(im.height*sc);cv.getContext("2d").drawImage(im,0,0,cv.width,cv.height);let data=cv.toDataURL("image/jpeg",.78);try{localStorage.setItem("relay-chatbgimg-"+(cid||"global"),data);}catch{data=cv.toDataURL("image/jpeg",.5);localStorage.setItem("relay-chatbgimg-"+(cid||"global"),data);}if(cid)setChatPref(cid,"bg","img");else setPref("chatBg","img");hap("confirm");refreshWall();chatStyleSheet(cid);toast("Background set");}catch{toast("That photo is too big to save on this device.");}finally{URL.revokeObjectURL(url);}};im.onerror=()=>{URL.revokeObjectURL(url);toast("Couldn't open that image.");};im.src=url;};inp.click();}
+function pickWall(cid){const inp=document.createElement("input");inp.type="file";inp.accept="image/*";inp.onchange=()=>{const f=inp.files?.[0];if(!f)return;const url=URL.createObjectURL(f),im=new Image();im.onload=async()=>{try{const sc=Math.min(1,1080/Math.max(im.width,im.height)),cv=document.createElement("canvas");cv.width=Math.round(im.width*sc);cv.height=Math.round(im.height*sc);cv.getContext("2d").drawImage(im,0,0,cv.width,cv.height);
+  if(cid){const photo=await new Promise(resolve=>cv.toBlob(resolve,"image/jpeg",.78));await setSharedWall(cid,"img",photo);}
+  else{let data=cv.toDataURL("image/jpeg",.78);try{localStorage.setItem("relay-chatbgimg-global",data);}catch{data=cv.toDataURL("image/jpeg",.5);localStorage.setItem("relay-chatbgimg-global",data);}setPref("chatBg","img");hap("confirm");refreshWall();chatStyleSheet("");toast("Default background set");}
+ }catch(e){err(e);}finally{URL.revokeObjectURL(url);}};im.onerror=()=>{URL.revokeObjectURL(url);toast("Couldn't open that image.");};im.src=url;};inp.click();}
+function localPhotoBlob(cid){const data=localWallPhoto(cid);if(!data)throw new Error("No device photo to share.");return new Blob([Uint8Array.from(atob(data.split(",")[1]),c=>c.charCodeAt(0))],{type:"image/jpeg"});}
 const prefRowHtml=(action,id,i,title,desc,on)=>'<button class="settings-row" data-action="'+action+'" data-id="'+esc(id)+'"><span class="iconbtn">'+icon(i,true)+'</span><div class="grow"><b>'+esc(title)+'</b><div class="muted">'+esc(desc)+'</div></div><span class="switch'+(on?" on":"")+'" role="switch" aria-checked="'+(on?"true":"false")+'"><i></i></span></button>';
 const prefToggle=(k,i,title,desc)=>prefRowHtml("pref-toggle",k,i,title,desc,!!prefs[k]);
 const PREF_CHOICES={launch:{title:"Open Relay on",opts:()=>LAUNCH_TABS.map(t=>[t[0],t[2]])},accent:{title:"Accent color",opts:()=>[["ember","Ember"],["violet","Violet"],["mint","Mint"],["ocean","Ocean"],["rose","Rose"],["gold","Gold"]]},base:{title:"App background",opts:()=>[["amoled","AMOLED black"],["graphite","Graphite gray"]]},bubble:{title:"Chat bubbles",opts:()=>[["round","Rounded"],["sharp","Sharp"],["outline","Outline"]]},textSize:{title:"Text size",opts:()=>[["normal","Normal"],["large","Large"]]}};
@@ -176,9 +218,30 @@ async function loadHome(force=false){
  const changed=snapshot!==state.lastHomeKey;state.lastHomeKey=snapshot;
  if(force||changed){if(!state.navDragging&&!state.modal&&!state.view&&state.tab!=="camera"&&!state.attachment&&!state.mediaStream&&!callsController.active&&!document.activeElement?.matches("input,textarea,select"))render();}
 }
+let keyboardPinUntil=0,keyboardPinTimers=[],nativeKeyboardOpen=false,lastChatViewport=0;
+function chatNearBottom(list=$( "message-list")){return !!list&&list.scrollHeight-list.scrollTop-list.clientHeight<150;}
+function scrollChatBottom(){const list=$("message-list");if(state.view==="chat"&&list)list.scrollTop=list.scrollHeight;}
+function pinChatBottom(){
+ if(state.view!=="chat")return;keyboardPinUntil=Date.now()+550;
+ keyboardPinTimers.forEach(clearTimeout);keyboardPinTimers=[];
+ scrollChatBottom();requestAnimationFrame(scrollChatBottom);
+ for(const ms of [80,180,350,520])keyboardPinTimers.push(setTimeout(scrollChatBottom,ms));
+}
+function syncChatViewport(){
+ if(state.view!=="chat")return;
+ const h=window.visualViewport?.height||window.innerHeight;
+ if(!window.RelayNative&&h>0&&(!window.visualViewport||Math.abs(window.visualViewport.scale-1)<.02))document.documentElement.style.setProperty("--chat-viewport-height",Math.round(h)+"px");
+ const resized=Math.abs(h-lastChatViewport)>1;lastChatViewport=h;
+ if(resized&&(document.activeElement?.id==="message-input"||nativeKeyboardOpen||Date.now()<keyboardPinUntil))pinChatBottom();
+}
+window.RelayKeyboardChanged=open=>{const changed=Boolean(open)!==nativeKeyboardOpen;nativeKeyboardOpen=Boolean(open);if(changed&&nativeKeyboardOpen&&state.view==="chat")pinChatBottom();syncChatViewport();};
+document.addEventListener("focusin",e=>{if(e.target.id==="message-input"){syncChatViewport();pinChatBottom();}});
+window.addEventListener("resize",syncChatViewport,{passive:true});
+window.visualViewport?.addEventListener("resize",syncChatViewport,{passive:true});
 async function loadChat(force=false){
  if(!state.chat||state.view!=="chat")return;
  const current=state.chat.id;
+ void loadSharedWall(current);
  const rows=await getMessages({conversation_id:"eq."+current,order:"created_at.desc",limit:"150"},"*");
  const fids=(rows||[]).filter(m=>m.flick).map(m=>m.id);
  if(state.v2&&fids.length){try{const o=await api.get("flick_opens",{select:"message_id,user_id,opened_at",message_id:"in.("+fids.join(",")+")"});const known=new Set(state.opens.map(x=>x.message_id+x.user_id));for(const x of o||[])if(!known.has(x.message_id+x.user_id))state.opens.push(x);}catch{}}
@@ -186,7 +249,7 @@ async function loadChat(force=false){
  const ordered=(rows||[]).reverse(),key=JSON.stringify([ordered.map(x=>x.id),state.opens.length,state.members.filter(x=>x.conversation_id===current&&x.user_id!==uid()).map(x=>[x.user_id,x.last_read_at])]);
  if(force||key!==state.lastChatKey){
   state.messages=ordered;state.lastChatKey=key;
-  const list=$("message-list");if(list){const near=list.scrollHeight-list.scrollTop-list.clientHeight<150;list.innerHTML=messageHtml();await hydrate(list);if(force||near)list.scrollTop=list.scrollHeight;}
+  const list=$("message-list");if(list){const near=chatNearBottom(list);list.innerHTML=messageHtml();if(force||near||Date.now()<keyboardPinUntil)scrollChatBottom();await hydrate(list);if(list.isConnected&&(force||near||Date.now()<keyboardPinUntil))scrollChatBottom();}
   const mine=state.members.find(x=>x.conversation_id===current&&x.user_id===uid());
   if(!document.hidden&&ordered.some(m=>m.sender_id!==uid()&&new Date(m.created_at)>new Date(mine?.last_read_at||0))){
    await api.rpc("mark_read",{p_conversation:current});
@@ -240,8 +303,8 @@ async function pollTyping(){
  const cid=state.chat?.id;if(!cid)return;typingReceiveBusy=true;
  try{const rows=await api.get("chat_typing",{select:"user_id",conversation_id:"eq."+cid,user_id:"neq."+uid()});
   if(state.chat?.id!==cid||state.view!=="chat")return;
-  const el=$("typing-status");if(!el)return;const names=(rows||[]).map(x=>display(profile(x.user_id)));
-  el.hidden=names.length===0;if(names.length)el.innerHTML='<span class="typing-dots"><i></i><i></i><i></i></span><span>'+esc(names.length===1?names[0]+" is typing…":names.length===2?names.join(" and ")+" are typing…":names[0]+" and "+(names.length-1)+" others are typing…")+'</span>';
+  const el=$("typing-status");if(!el)return;const near=chatNearBottom();const names=(rows||[]).map(x=>display(profile(x.user_id)));
+  el.hidden=names.length===0;if(names.length)el.innerHTML='<span class="typing-dots"><i></i><i></i><i></i></span><span>'+esc(names.length===1?names[0]+" is typing…":names.length===2?names.join(" and ")+" are typing…":names[0]+" and "+(names.length-1)+" others are typing…")+'</span>';if(near||Date.now()<keyboardPinUntil)requestAnimationFrame(scrollChatBottom);
  }catch{const el=$("typing-status");if(el)el.hidden=true;}finally{typingReceiveBusy=false;}
 }
 document.addEventListener("input",e=>{if(e.target.id==="message-input")sendTyping();});
@@ -287,17 +350,17 @@ function friendsScreen(){
 function newChatSheet(){
  let friends=acceptedFriends();sheet("New chat",friends.length?'<form id="new-chat-form"><div class="fieldlabel">Group name (for multiple friends)</div><label class="field"><input name="name" maxlength="64" placeholder="Weekend crew"></label><div class="section-title">Choose friends</div>'+friends.map(p=>'<label class="user-row">'+avatar(p)+'<div class="grow"><b>'+esc(display(p))+'</b><div class="muted">@'+esc(p.username)+'</div></div><input type="checkbox" name="friend" value="'+p.id+'" style="accent-color:var(--accent);width:22px;height:22px"></label>').join("")+'<button type="submit" class="btn full" style="margin-top:18px">Create chat</button></form>':empty("users","No accepted friends yet","Add someone first.","tab-friends","Find friends"),"new-chat");
 }
-async function openChat(id){const c=state.conversations.find(x=>x.id===id);if(!c||myMembership(c)?.status!=="accepted")throw new Error("Conversation is unavailable.");hideSheet();stopTyping();cancelVoice();stopCamera();state.chat=c;state.view="chat";state.messages=[];state.lastChatKey="";render();await loadChat(true);}
+async function openChat(id){const c=state.conversations.find(x=>x.id===id);if(!c||myMembership(c)?.status!=="accepted")throw new Error("Conversation is unavailable.");hideSheet();stopTyping();cancelVoice();stopCamera();state.chat=c;state.view="chat";state.messages=[];state.lastChatKey="";sharedWall=null;wallSeq++;render();await loadChat(true);}
 function chatScreen(){const c=state.chat,other=c.kind==="direct"?state.members.find(m=>m.conversation_id===c.id&&m.user_id!==uid())?.user_id:null,sp=state.sparks.get(c.id);return '<div class="screen chat-screen chat2">'+chatWall(c.id)+'<header class="chat-head2">'+btn("back","Back","back","flat")+'<button class="chat-who" data-action="'+(other?"friend-profile":"chat-options")+'" data-id="'+esc(other||"")+'">'+avatarFor(c)+(other?petBuddy(profile(other),"xs"):"")+'<span class="grow"><b>'+esc(titleFor(c))+friendEmoji(c)+'</b><small>'+(c.kind==="group"?state.members.filter(m=>m.conversation_id===c.id&&m.status==="accepted").length+" members":"Private chat")+(sp?' · <span class="spk">⚡'+sp.days+' days</span>':"")+'</small></span></button>'+btn("start-voice","Voice call","phone","gbtn callv")+btn("start-video","Video call","video","gbtn callc")+btn("chat-style","Chat style and background","palette","gbtn",c.id)+'</header><div id="chat-call-banner"></div><div id="message-list" class="message-list">'+messageHtml()+'</div><div id="typing-status" class="typing-status" role="status" hidden></div><form id="message-form" class="composer2">'+btn("quick-camera","Send a Flick","camera","capmini",c.id)+'<label class="field glassfield"><textarea name="message" id="message-input" rows="1" maxlength="4000" placeholder="Chat…"></textarea>'+btn("attach-chat","Attach","image","flat")+btn("voice-note","Voice note","mic","flat")+'</label><button type="submit" class="iconbtn sendbtn" aria-label="Send">'+icon("send")+'</button></form></div>';}
 function flickCard(m,mine){let label,act="";if(mine){label=openedByOther(m.id)?"Opened":"Delivered";}else if(openedBy(m.id,uid())){label="Opened";}else{label="Tap to open";act=' data-action="open-flick" data-id="'+esc(m.id)+'"';}return '<button class="flick-tile '+(act?"fresh":"")+(mine?" mine":"")+'"'+act+'><span class="ft-blur"></span><span class="ft-in"><span class="ft-icon">'+icon(m.kind==="video"?"video":"camera")+'</span><b>'+(act?"Tap to open Flick":"Flick")+'</b><small>'+(m.kind==="video"?"Video":"Photo")+' · '+(act?"view once":label)+'</small></span></button>';}
-function readReceipt(m){
- if(!prefs.receipts||m.sender_id!==uid()||m.flick||!state.chat)return "";
+function readReceipt(m,receiptId){
+ if(!prefs.receipts||m.id!==receiptId||m.sender_id!==uid()||m.flick||!state.chat)return "";
  const peers=state.members.filter(x=>x.conversation_id===m.conversation_id&&x.user_id!==uid()&&x.status==="accepted");
  const read=peers.filter(x=>x.last_read_at&&new Date(x.last_read_at)>=new Date(m.created_at)).length;
  const text=read?(state.chat.kind==="group"?"Seen by "+read:"Read"):"Sent";
  return '<span class="read-receipt '+(read?"seen":"")+'">'+(read?'✓✓ ':'✓ ')+esc(text)+'</span>';
 }
-function messageHtml(){return state.messages.length?'<div class="date-divider">Conversation</div>'+state.messages.map(m=>{const mine=m.sender_id===uid();if(m.flick)return '<div class="message-wrap '+(mine?"mine":"")+'">'+(!mine?avatar(profile(m.sender_id),"s"):"")+flickCard(m,mine)+'</div><div class="meta-time">'+esc(time(m.created_at))+'</div>';return '<div class="message-wrap '+(mine?"mine":"")+'">'+(!mine?avatar(profile(m.sender_id),"s"):"")+'<div class="bubble '+(mine?"mine":"")+'">'+(!mine&&state.chat.kind==="group"?'<div class="sender-tag">'+esc(display(profile(m.sender_id)))+'</div>':"")+(m.kind==="text"?esc(m.body):mediaTag(m.media_path,m.kind)+(m.body?'<div>'+esc(m.body)+'</div>':""))+'</div><button class="message-actions" data-action="message-options" data-id="'+m.id+'" aria-label="Message options">'+icon("more",true)+'</button></div><div class="meta-time">'+esc(time(m.created_at))+readReceipt(m)+'</div>';}).join(""):empty("chat","Say hello","Send a Flick, a message or a voice note.");}
+function messageHtml(){const receiptId=C.latestReceiptMessageId(state.messages,uid());return state.messages.length?'<div class="date-divider">Conversation</div>'+state.messages.map(m=>{const mine=m.sender_id===uid();if(m.flick)return '<div class="message-wrap '+(mine?"mine":"")+'">'+(!mine?avatar(profile(m.sender_id),"s"):"")+flickCard(m,mine)+'</div><div class="meta-time">'+esc(time(m.created_at))+'</div>';return '<div class="message-wrap '+(mine?"mine":"")+'">'+(!mine?avatar(profile(m.sender_id),"s"):"")+'<div class="bubble '+(mine?"mine":"")+'">'+(!mine&&state.chat.kind==="group"?'<div class="sender-tag">'+esc(display(profile(m.sender_id)))+'</div>':"")+(m.kind==="text"?esc(m.body):mediaTag(m.media_path,m.kind)+(m.body?'<div>'+esc(m.body)+'</div>':""))+'</div><button class="message-actions" data-action="message-options" data-id="'+m.id+'" aria-label="Message options">'+icon("more",true)+'</button></div><div class="meta-time">'+esc(time(m.created_at))+readReceipt(m,receiptId)+'</div>';}).join(""):empty("chat","Say hello","Send a Flick, a message or a voice note.");}
 function updateCallBanner(){const el=$("chat-call-banner");if(!el||!state.chat)return;const call=state.calls.find(x=>x.conversation_id===state.chat.id);el.innerHTML=call&&!callsController.active?'<div class="pending-banner" style="margin:7px 12px"><div class="row">'+icon("phone")+'<div class="grow"><b>Active '+esc(call.mode)+' call</b></div><button class="btn inline" data-action="join-call" data-id="'+call.id+'">Join</button></div></div>':"";}
 async function sendMessage(body,kind="text",path=null,conversation=state.chat?.id,flick=false){
  if(!conversation)throw new Error("Choose a conversation first.");
@@ -371,14 +434,14 @@ function animateScreen(prev,next){const el=app.firstElementChild;if(!el||reduceM
 const reduceMotion=()=>window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 function flyToInbox(url){if(url)URL.revokeObjectURL(url);}
 function render(){
- if(state.view!=="chat")stopTyping();
+ if(state.view!=="chat"){stopTyping();keyboardPinTimers.forEach(clearTimeout);keyboardPinTimers=[];keyboardPinUntil=0;document.documentElement.style.removeProperty("--chat-viewport-height");}
  if(!state.me){authScreen();return;}
  const key=screenKey(),prevKey=state.screenKey;state.screenKey=key;
  renderInner();
  if(key!==prevKey)animateScreen(prevKey,key);
 }
 function renderInner(){
- if(state.view==="chat"){app.innerHTML=chatScreen();updateCallBanner();hydrate();setTimeout(()=>{const l=$("message-list");if(l)l.scrollTop=l.scrollHeight},0);}
+ if(state.view==="chat"){app.innerHTML=chatScreen();syncChatViewport();updateCallBanner();const list=$("message-list");hydrate().then(()=>{if(list?.isConnected)scrollChatBottom();});requestAnimationFrame(scrollChatBottom);}
  else if(state.view==="avatar")app.innerHTML=avatarScreen();
  else if(state.view==="update")app.innerHTML=updateScreen();
  else if(state.view==="person"){app.innerHTML=personScreen();hydrate();}
@@ -389,7 +452,7 @@ function renderInner(){
  else{app.innerHTML=state.tab==="friends"?friendsScreen():state.tab==="moments"?momentsScreen():state.tab==="profile"?profileScreen():chatHome();hydrate();if(state.tab==="profile"&&state.myPhotos==null&&!state.loadingPhotos){state.loadingPhotos=true;loadMyPhotos().finally(()=>{state.loadingPhotos=false;});}}
 }
 function selectTab(tab){if(callsController.active)return;stopTyping();if(tab!==state.tab)hap("tick");cancelVoice();hideSheet();if(tab!=="camera")stopCamera();if(state.attachment)clearAttachment();state.quickTarget=null;state.view="";state.tab=tab;render();}
-function stopSession(){stopTyping();clearInterval(typingInterval);noticeIds.clear();noticeReady=false;state.myPhotos=null;state.person=null;cancelVoice();clearInterval(state.poll);stopCamera();clearAttachment();state.me=null;state.chat=null;state.view="";state.tab=launchTab();state.authStage="welcome";hideSheet();if(callsController.active)void callsController.leave(false);}
+function stopSession(){sharedWall=null;wallSeq++;stopTyping();clearInterval(typingInterval);noticeIds.clear();noticeReady=false;state.myPhotos=null;state.person=null;cancelVoice();clearInterval(state.poll);stopCamera();clearAttachment();state.me=null;state.chat=null;state.view="";state.tab=launchTab();state.authStage="welcome";hideSheet();if(callsController.active)void callsController.leave(false);}
 async function boot(){if(api.restore()){try{await api.user();await loadHome(true);render();poll();void handleNativeCall();void handleNativeChat();return;}catch(e){if(!String(e.message).includes("connect"))api.clear();else toast(e.message);}}authScreen();}
 function back(){stopTyping();cancelVoice();if(state.modal){hideSheet();return true;}if(state.view==="call"){if(confirm("Leave this call?"))void callsController.leave();return true;}if(state.view==="avatar"){state.view=state.avatarReturn||"";state.avatarReturn=null;render();return true;}if(state.view==="update"){if(state.updateStage==="ready"||state.updateStage==="permission"||state.updateStage==="error")state.updateDismissed=true;state.view=state.updateReturn?.view||"";state.chat=state.updateReturn?.chat||state.chat;state.updateReturn=null;render();return true;}if(state.view==="person"){state.view=state.personReturn?.view||"";state.chat=state.personReturn?.chat||state.chat;state.personReturn=null;state.person=null;render();return true;}if(state.view==="share"){clearAttachment();state.view="";state.tab="camera";render();return true;}if(!state.me&&state.authStage==="form"){state.authStage="welcome";authScreen();return true;}if(state.view){state.view="";state.chat=null;render();return true;}if(state.tab!=="chats"){selectTab("chats");return true;}return false;}
 window.RelayBack=back;
@@ -511,7 +574,7 @@ document.addEventListener("click",e=>{
  if(a==="tab"){selectTab(id);return;}if(a==="tab-friends"){selectTab("friends");return;}if(a==="focus-friend"){document.querySelector("#friend-search input")?.focus();return;}
  if(a==="close-modal"){if(state.modal==="new-post")clearAttachment();hideSheet();return;}if(a==="back"){back();return;}if(a==="auth-mode"){state.authMode=state.authMode==="login"?"register":"login";authScreen();return;}if(a==="auth-go"){hap("tick");state.authMode=id;state.authStage="form";authScreen();return;}if(a==="auth-back"){state.authStage="welcome";authScreen();return;}
  if(a==="pin-group"){const c=allowedChats().find(x=>x.id===id&&x.kind==="group");if(c){toggleGroupPin(c);hideSheet();toast(pinnedGroup()===c.id?"Group pinned":"Group unpinned");}return;}
- if(a==="set-launch"){setPref("launch",id);hideSheet();hap("confirm");toast("Relay will open on "+(LAUNCH_TABS.find(t=>t[0]===id)||["","Chats","Chats"])[2]);render();return;}if(a==="chat-style"){chatStyleSheet(id||"");return;}if(a==="set-wall"){const [cid,k]=String(id).split("|");if(cid)setChatPref(cid,"bg",k);else setPref("chatBg",k||"none");hap("tick");refreshWall();chatStyleSheet(cid);if(state.view==="settings")render();return;}if(a==="pick-wall"){pickWall(id||"");return;}if(a==="set-emoji"){const [cid,em]=String(id).split("|");setChatPref(cid,"emoji",em);hap("tick");chatStyleSheet(cid);refreshChatHead();return;}if(a==="toggle-pin"){const on=!chatPref(id).pinned;setChatPref(id,"pinned",on?1:"");hap("tick");chatStyleSheet(id);toast(on?"Pinned to the top":"Unpinned");return;}if(a==="pref-toggle"){setPref(id,!prefs[id]);hap("tick");if(id==="rearFirst")state.facing=prefs.rearFirst?"environment":"user";render();return;}if(a==="pref-choose"){prefChooseSheet(id);return;}if(a==="pref-set"){const [k,v]=String(id).split("|");setPref(k,v);hap("tick");hideSheet();render();return;}if(a==="toggle-typing-notifications"){try{window.RelayNative.setTypingNotifications(!window.RelayNative.typingNotificationsEnabled());}catch{}hap("tick");render();return;}if(a==="moment-viewers"){viewersSheet();return;}if(a==="avatar-pet"){hideSheet();state.avatarReturn=state.view==="settings"?"settings":"";state.avatarSection="pet";state.avatarDraft=C.normalizeAvatar(state.me.avatar);state.view="avatar";render();return;}if(a==="filter"){state.filter=id;render();return;}if(a==="hide-tip"){try{localStorage.setItem("relay-spark-tip","1");}catch{}render();return;}if(a==="open-flick"){openFlick(id).catch(err);return;}if(a==="view-moment"){viewMoment(id).catch(err);return;}if(a==="moment-filter"){state.momentFilter=id;render();return;}if(a==="avatar-choice"){const k=b.dataset.key;if(Object.hasOwn(state.avatarDraft,k)){state.avatarDraft=C.normalizeAvatar({...state.avatarDraft,[k]:id});hap("tick");renderStudio();}return;}
+ if(a==="set-launch"){setPref("launch",id);hideSheet();hap("confirm");toast("Relay will open on "+(LAUNCH_TABS.find(t=>t[0]===id)||["","Chats","Chats"])[2]);render();return;}if(a==="chat-style"){chatStyleSheet(id||"");return;}if(a==="set-wall"){const [cid,k]=String(id).split("|");if(cid){busy(b,()=>setSharedWall(cid,k||"default"));return;}setPref("chatBg",k||"none");hap("tick");refreshWall();chatStyleSheet("");if(state.view==="settings")render();return;}if(a==="share-local-wall"){busy(b,()=>setSharedWall(id,"img",localPhotoBlob(id)));return;}if(a==="pick-wall"){pickWall(id||"");return;}if(a==="set-emoji"){const [cid,em]=String(id).split("|");setChatPref(cid,"emoji",em);hap("tick");chatStyleSheet(cid);refreshChatHead();return;}if(a==="toggle-pin"){const on=!chatPref(id).pinned;setChatPref(id,"pinned",on?1:"");hap("tick");chatStyleSheet(id);toast(on?"Pinned to the top":"Unpinned");return;}if(a==="pref-toggle"){setPref(id,!prefs[id]);hap("tick");if(id==="rearFirst")state.facing=prefs.rearFirst?"environment":"user";render();return;}if(a==="pref-choose"){prefChooseSheet(id);return;}if(a==="pref-set"){const [k,v]=String(id).split("|");setPref(k,v);hap("tick");hideSheet();render();return;}if(a==="toggle-typing-notifications"){try{window.RelayNative.setTypingNotifications(!window.RelayNative.typingNotificationsEnabled());}catch{}hap("tick");render();return;}if(a==="moment-viewers"){viewersSheet();return;}if(a==="avatar-pet"){hideSheet();state.avatarReturn=state.view==="settings"?"settings":"";state.avatarSection="pet";state.avatarDraft=C.normalizeAvatar(state.me.avatar);state.view="avatar";render();return;}if(a==="filter"){state.filter=id;render();return;}if(a==="hide-tip"){try{localStorage.setItem("relay-spark-tip","1");}catch{}render();return;}if(a==="open-flick"){openFlick(id).catch(err);return;}if(a==="view-moment"){viewMoment(id).catch(err);return;}if(a==="moment-filter"){state.momentFilter=id;render();return;}if(a==="avatar-choice"){const k=b.dataset.key;if(Object.hasOwn(state.avatarDraft,k)){state.avatarDraft=C.normalizeAvatar({...state.avatarDraft,[k]:id});hap("tick");renderStudio();}return;}
  if(a==="avatar-section"){state.avatarSection=id;const sc=0;render();return;}if(a==="avatar-toggle"){const k=b.dataset.key;state.avatarDraft={...state.avatarDraft,[k]:!state.avatarDraft[k]};hap("tick");renderStudio();return;}if(a==="avatar-random"){const O=C.AV_OPTIONS,r=a=>a[Math.floor(Math.random()*a.length)];state.avatarDraft=C.normalizeAvatar({skin:r(palettes.skin),hair:r(palettes.hair),eyeColor:r(palettes.eyeColor),shirt:r(palettes.shirt),background:r(palettes.background),hatColor:r(palettes.hatColor),faceShape:r(O.faceShape),hairStyle:r(O.hairStyle),eyes:r(O.eyes),brows:r(O.brows),mouth:r(O.mouth),facialHair:Math.random()<.7?"none":r(O.facialHair),glasses:Math.random()<.6?"none":r(O.glasses),hat:Math.random()<.6?"none":r(O.hat),earrings:Math.random()<.6?"none":r(O.earrings),outfit:r(O.outfit),freckles:Math.random()<.25,blush:Math.random()<.35});hap("tick");renderStudio();return;}
  if(a==="avatar-editor"){hideSheet();state.avatarReturn=state.view==="settings"?"settings":"";state.avatarSection="face";state.avatarDraft=C.normalizeAvatar(state.me.avatar);state.view="avatar";render();return;}
  if(a==="new-chat"){newChatSheet();return;}if(a==="new-post"||a==="create-moment"){createPostSheet(a==="create-moment");return;}

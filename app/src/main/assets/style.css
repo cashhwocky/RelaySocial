@@ -475,3 +475,10 @@ html.still-pets .pet-buddy{animation:none}
 .stag.text,.stag.call{background:none;padding:0}
 .sheet{background:#151518;border-color:#ffffff14}
 html[data-base=graphite] .sheet{background:#232327}
+
+/* Let the message list shrink independently as the keyboard opens. */
+.screen.chat-screen.chat2{height:var(--chat-viewport-height,100dvh);min-height:0;overflow:hidden}
+.screen.chat-screen .message-list{min-height:0;flex:1 1 0;overflow-y:auto;overflow-anchor:none}
+.screen.chat-screen .chat-head2,.screen.chat-screen .composer2,.screen.chat-screen .typing-status{flex-shrink:0}
+body:has(.screen.chat-screen){overflow:hidden}
+.wall-share-note{margin:0 0 10px;line-height:1.45}

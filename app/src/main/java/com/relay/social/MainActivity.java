@@ -40,9 +40,10 @@ public final class MainActivity extends Activity {
     private volatile String pendingCall="";
     private boolean pageReady;
     private int safeTop,safeBottom;
+    private boolean keyboardOpen;
     private boolean pendingUpdateOpen;
     private void openUpdateScreen(){pendingUpdateOpen=false;Updater.check(this,true,this::runJs);runJs("window.RelayOpenUpdate&&window.RelayOpenUpdate()");}
-    private void pushInsets(){if(web!=null)web.evaluateJavascript("(function(s){s.setProperty('--sat','"+safeTop+"px');s.setProperty('--sab','"+safeBottom+"px');})(document.documentElement.style)",null);}
+    private void pushInsets(){if(web!=null)web.evaluateJavascript("(function(s){s.setProperty('--sat','"+safeTop+"px');s.setProperty('--sab','"+safeBottom+"px');})(document.documentElement.style);window.RelayKeyboardChanged&&window.RelayKeyboardChanged("+keyboardOpen+")",null);}
     @SuppressWarnings("deprecation")
     private static void legacyEdgeToEdge(Window w){w.getDecorView().setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE|android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);}
     private void haptic(String kind){
@@ -84,6 +85,7 @@ public final class MainActivity extends Activity {
                 top=insets.getSystemWindowInsetTop();bottom=insets.getStableInsetBottom();left=insets.getSystemWindowInsetLeft();right=insets.getSystemWindowInsetRight();ime=Math.max(0,insets.getSystemWindowInsetBottom()-bottom);
             }
             boolean keyboard=ime>bottom;
+            keyboardOpen=keyboard;
             v.setPadding(left,0,right,keyboard?ime:0);
             safeTop=Math.round(top/d);safeBottom=keyboard?0:Math.round(bottom/d);
             pushInsets();
