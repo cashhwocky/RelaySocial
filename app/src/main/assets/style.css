@@ -539,3 +539,6 @@ html:not(.reduce-motion) .chat-head2{animation:relay-appear .18s ease-out}
 .locked-text-action{display:block;margin-top:8px;border:none;background:none;color:var(--accent);font-size:13px;font-weight:700;text-align:left;padding:2px 0;text-decoration:underline}
 .bubble.mine .locked-text-action{color:#1a1a1a}
 .history-return{display:block;margin:8px auto 2px;background:var(--surface);color:var(--text);padding:9px 14px;border-radius:20px;font-weight:700;font-size:13px}
+
+/* Dock is a sibling of the current screen, so animated transforms cannot change its fixed containing block. */
+#app > .tabbar.dock{position:fixed;bottom:calc(14px + var(--sab));top:auto;left:50%;right:auto;z-index:10;transform:translateX(-50%)}
