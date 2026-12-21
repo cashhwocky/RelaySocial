@@ -1,0 +1,14 @@
+// Only cache the public, versioned app shell. Never intercept or store private API/media requests.
+const CACHE="relay-shell-0.2.0";
+const SHELL=["./","./index.html","./style.css","./app.js","./core.js","./calls.js","./config.js","./manifest.webmanifest","./icon-192.png","./icon-512.png","./apple-touch-icon.png"];
+self.addEventListener("install",event=>event.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
+self.addEventListener("activate",event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith("relay-shell-")&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
+self.addEventListener("fetch",event=>{
+ if(event.request.method!=="GET"||new URL(event.request.url).origin!==self.location.origin)return;
+ const publicURLs=new Set(SHELL.map(path=>new URL(path,self.registration.scope).href));
+ if(!publicURLs.has(event.request.url)&&event.request.mode!=="navigate")return;
+ event.respondWith(fetch(event.request).then(response=>{
+  if(response.ok&&publicURLs.has(event.request.url)){const copy=response.clone();event.waitUntil(caches.open(CACHE).then(c=>c.put(event.request,copy)));}
+  return response;
+ }).catch(async()=>await caches.match(event.request)||(event.request.mode==="navigate"?await caches.match("./index.html"):null)||Response.error()));
+});

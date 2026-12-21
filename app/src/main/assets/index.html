@@ -3,13 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#08080d">
+<meta name="theme-color" content="#100e17">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://czvuyxdbbzradtpfhojr.supabase.co wss://czvuyxdbbzradtpfhojr.supabase.co; img-src 'self' blob: data:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'">
 <title>Relay Social</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Relay">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="stylesheet" href="style.css">
 </head>
-<body><main id="app" aria-live="polite"><div class="splash"><div class="logo">⇄</div><b>relay</b><span>Connecting…</span></div></main>
+<body><main id="app" aria-live="polite"><div class="splash"><span class="relay-mark" aria-hidden="true"></span><b>relay</b><span>Connecting…</span></div></main>
 <div id="overlay"></div><div id="toast" role="status"></div>
 <input type="file" id="picker" accept="image/*,video/*,audio/*" hidden>
 <script src="config.js"></script><script src="core.js"></script><script src="calls.js"></script><script src="app.js"></script>
 </body></html>
+

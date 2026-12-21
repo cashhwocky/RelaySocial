@@ -46,13 +46,13 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         Window w=getWindow();
-        w.setStatusBarColor(Color.rgb(8,8,13));
-        w.setNavigationBarColor(Color.rgb(8,8,13));
+        w.setStatusBarColor(Color.rgb(16,14,23));
+        w.setNavigationBarColor(Color.rgb(16,14,23));
         if(Build.VERSION.SDK_INT>=30) w.setDecorFitsSystemWindows(false);
         FrameLayout root=new FrameLayout(this);
-        root.setBackgroundColor(Color.rgb(8,8,13));
+        root.setBackgroundColor(Color.rgb(16,14,23));
         web=new WebView(this);
-        web.setBackgroundColor(Color.rgb(8,8,13));
+        web.setBackgroundColor(Color.rgb(16,14,23));
         root.addView(web,new FrameLayout.LayoutParams(-1,-1));
         root.setOnApplyWindowInsetsListener((v,insets)->{
             if(Build.VERSION.SDK_INT>=30){
@@ -182,3 +182,4 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public synchronized void clearSession(){prefs().edit().remove("session").commit();}
     }
 }
+
