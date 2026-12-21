@@ -1122,3 +1122,15 @@ html.relay-ios-chat .chat-screen #message-input,html.relay-ios-chat .chat-screen
 .tl-body .chat-video-card{flex-shrink:1}
 @media(min-width:1000px){#relay-call-surface.call-minimized{width:194px;height:256px}#relay-call-surface.call-minimized.mini-voice{width:208px;height:108px}body.relay-desktop-signed-in #relay-call-surface.call-full{left:var(--web-rail,0px);width:calc(100% - var(--web-rail,0px))}#relay-call-surface.call-full .call-stage{padding-left:max(15px,calc((100% - 1000px)/2));padding-right:max(15px,calc((100% - 1000px)/2))}}
 .chat-load-placeholder{display:flex;align-items:center;justify-content:center;gap:10px;padding:38px 10px;color:var(--muted);font-size:13px}.chat-load-placeholder .camera-spinner{width:18px;height:18px;border-width:2px}
+/* @mentions */
+.mention{display:inline;padding:0 3px;margin:0 -1px;border-radius:6px;background:color-mix(in srgb,var(--accent) 22%,transparent);color:var(--accent);font:inherit;font-weight:750}
+.mention.me{background:var(--accent);color:var(--ink)}
+.mention.everyone{background:linear-gradient(90deg,#ffd76a,#ff9a3d);color:#2a1604}
+.bubble.mine .mention{background:#0000002a;color:inherit}
+.mention-pop{margin:0 12px 6px;border-radius:20px;background:#1f1f24;border:1px solid #ffffff16;box-shadow:0 -10px 30px #0008;overflow:hidden;max-height:300px;overflow-y:auto;animation:rx-in .18s ease-out}
+.mp-row{display:flex;align-items:center;gap:12px;width:100%;padding:10px 14px;background:none;color:#fff;text-align:left;border-bottom:.5px solid #ffffff10}
+.mp-row:last-child{border-bottom:0}
+.mp-row .avatar{width:34px;height:34px}
+.mp-row b{display:block;font-size:15px}.mp-row small{color:#8e8e93;font-size:12.5px}
+.mp-all{width:34px;height:34px;border-radius:11px;transform:rotate(-6deg);display:grid;place-items:center;background:linear-gradient(135deg,#ffd76a,#ff9a3d);color:#2a1604;font-weight:900;font-size:18px}
+.mp-row.everyone b{color:#ffd76a}

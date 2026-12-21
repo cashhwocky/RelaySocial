@@ -163,7 +163,7 @@ public final class RingService extends Service {
             String me = SessionStore.userId(this);
             if (me == null || !enabled(this)) { stopRinging(); stopSelf(); return; }
             Updater.notifyIfNew(this);
-            if (chatEnabled(this)) checkChats(me);
+            if (chatEnabled(this)) { checkChats(me); checkMentions(me); }
             else clearChatNotices();
             if (typingEnabled(this)) checkTyping(me);
             else clearTyping();
@@ -268,6 +268,40 @@ public final class RingService extends Service {
     }
 
     /** Poll summaries with the signed-in session; don't store or show private message content. */
+    static final int ID_MENTION = 7205;
+    /** "@you" alerts. Texts are encrypted, so the sender's app records mentions in message_mentions. */
+    private void checkMentions(String me) {
+        try {
+            SessionStore.Response r = SessionStore.api(this, "GET", "/rest/v1/message_mentions?select=id,conversation_id,sender_id,everyone,created_at&mentioned=eq." + q(me) + "&order=created_at.desc&limit=10", null);
+            if (r == null || r.code >= 300 || !me.equals(SessionStore.userId(this))) return;
+            JSONArray rows = new JSONArray(r.body);
+            android.content.SharedPreferences st = SessionStore.settings(this);
+            String key = "mention_seen_" + me, seen = st.getString(key, "");
+            if (rows.length() == 0) { if (seen.isEmpty()) st.edit().putString(key, "0").apply(); return; }
+            String newest = rows.getJSONObject(0).optString("created_at");
+            if (seen.isEmpty()) { st.edit().putString(key, newest).apply(); return; }
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            for (int j = rows.length() - 1; j >= 0; j--) {
+                JSONObject row = rows.getJSONObject(j);
+                String at = row.optString("created_at"), cid = row.optString("conversation_id"), who = row.optString("sender_id"), id = row.optString("id");
+                if (at.compareTo(seen) <= 0 || !cid.matches("[0-9a-fA-F-]{36}") || !who.matches("[0-9a-fA-F-]{36}")) continue;
+                if (MainActivity.isVisible) continue;
+                Intent open = new Intent(this, MainActivity.class).setAction("com.relay.social.OPEN_CHAT." + cid)
+                        .putExtra("relay_chat_id", cid).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                PendingIntent pi = PendingIntent.getActivity(this, ("m" + id).hashCode(), open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                boolean all = row.optBoolean("everyone", false);
+                Notification publicNotice = new Notification.Builder(this, CHANNEL_CHAT).setSmallIcon(R.drawable.ic_relay_monochrome)
+                        .setContentTitle("Relay Social").setContentText("You were mentioned").setVisibility(Notification.VISIBILITY_PUBLIC).build();
+                Notification n = new Notification.Builder(this, CHANNEL_CHAT).setSmallIcon(R.drawable.ic_relay_monochrome)
+                        .setContentTitle(nameOf(who) + (all ? " pinged @everyone" : " mentioned you"))
+                        .setContentText("Tap to open the chat").setContentIntent(pi).setAutoCancel(true)
+                        .setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNotice).build();
+                nm.notify("relay-mention-" + id, ID_MENTION, n);
+            }
+            st.edit().putString(key, newest).apply();
+        } catch (Exception ignored) {}
+    }
+
     private void checkChats(String me) {
         try {
             SessionStore.Response r = SessionStore.api(this, "POST", "/rest/v1/rpc/chat_notices", "{}");

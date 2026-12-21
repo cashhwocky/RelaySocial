@@ -651,10 +651,10 @@ async function pollTyping(){
   renderPresence(el,here,typingIds,names);if(here.length&&(near||Date.now()<keyboardPinUntil))requestAnimationFrame(scrollChatBottom);
  }catch{}finally{typingReceiveBusy=false;}
 }
-document.addEventListener("input",e=>{if(e.target.id==="message-input")sendTyping();});
+document.addEventListener("input",e=>{if(e.target.id==="message-input"){sendTyping();mentionSuggest(e.target);}});
 function poll(){
  if(!window.RelayNative&&webNotificationsEnabled())void registerWebPush(false).catch(()=>{});
- clearInterval(typingInterval);typingInterval=setInterval(()=>{void pollTyping();void checkTypingNotices();},1600);
+ clearInterval(typingInterval);typingInterval=setInterval(()=>{void checkMentions();void pollTyping();void checkTypingNotices();},1600);
  clearInterval(chatPoll);chatPoll=setInterval(()=>{if(uid()&&!document.hidden&&state.view==="chat")void loadChat().catch(()=>{});},2400);
  clearInterval(state.poll);state.poll=setInterval(async()=>{if(!uid()||state.loading||document.hidden)return;state.loading=true;try{await loadHome();updateIncoming();if(state.view==="chat"){updateCallBanner();const visible=visibleChatMessages(),last=visible.find(m=>m.id===C.latestReceiptMessageId(visible,uid()));if(last&&!last.localStatus){const host=$("msg-"+last.id)?.nextElementSibling;const receipt=host?.querySelector(".read-receipt"),next=readReceipt(last,last.id);if(receipt&&next)receipt.outerHTML=next;else if(host&&next)host.insertAdjacentHTML("beforeend",next);}}else if(!state.modal&&!state.view&&state.tab==="chats"&&!callsController.active&&incomingCall())updateIncoming();}catch(e){if(!api.session){stopSession();authScreen();}}finally{state.loading=false;}},8000);
 }
@@ -769,16 +769,44 @@ function messageHtml(){
   if(prefs.chatLayout!=="bubbles"){
    const prev=visible[i-1],head=!prev||prev.sender_id!==m.sender_id||new Date(m.created_at)-new Date(prev.created_at)>5*60000;
    const q=m.reply_to?'<button class="msg-quote" data-action="jump-msg" data-id="'+esc(m.reply_to)+'"><b>'+esc(reply?display(profile(reply.sender_id)):"Reply")+'</b><small>'+esc(snippet(reply))+'</small></button>':"";
-   const body=m.flick?flickCard(m,mine):q+(m.kind==="text"?'<div class="tl-text">'+esc(m.body)+lockedTextAction(m)+'</div>':chatMedia(m)+(m.body?'<div class="tl-text">'+esc(m.body)+'</div>':""))+reactionHtml(m.id);
+   const body=m.flick?flickCard(m,mine):q+(m.kind==="text"?'<div class="tl-text">'+mentionify(esc(m.body),m.conversation_id)+lockedTextAction(m)+'</div>':chatMedia(m)+(m.body?'<div class="tl-text">'+mentionify(esc(m.body),m.conversation_id)+'</div>':""))+reactionHtml(m.id);
    const rr=m.flick?"":readReceipt(m,receiptId);
    return '<div id="msg-'+esc(m.id)+'" class="tl-msg'+(head?" head":"")+(mine?" mine":"")+'">'+(head?tlHead(m,mine):"")+'<div class="tl-body">'+body+(m.flick?"":'<button class="message-actions" data-action="message-options" data-id="'+esc(m.id)+'" aria-label="Message options">'+icon("more",true)+'</button>')+'</div>'+(rr?'<div class="tl-meta">'+rr+'</div>':"")+'</div>';
   }
   if(m.flick)return '<div id="msg-'+esc(m.id)+'" class="message-wrap '+(mine?"mine":"")+'">'+(!mine?avatar(profile(m.sender_id),"s"):"")+flickCard(m,mine)+'</div><div class="meta-time">'+esc(time(m.created_at))+'</div>';
   const quote=m.reply_to?'<button class="msg-quote" data-action="jump-msg" data-id="'+esc(m.reply_to)+'"><b>'+esc(reply?display(profile(reply.sender_id)):"Reply")+'</b><small>'+esc(snippet(reply))+'</small></button>':"";
-  return '<div id="msg-'+esc(m.id)+'" class="message-wrap '+(mine?"mine":"")+'">'+(!mine?avatar(profile(m.sender_id),"s"):"")+'<div class="bubble '+(mine?"mine":"")+'">'+(!mine&&state.chat.kind==="group"?'<div class="sender-tag">'+esc(display(profile(m.sender_id)))+'</div>':"")+quote+(m.kind==="text"?esc(m.body)+lockedTextAction(m):chatMedia(m)+(m.body?'<div>'+esc(m.body)+'</div>':""))+reactionHtml(m.id)+'</div><button class="message-actions" data-action="message-options" data-id="'+esc(m.id)+'" aria-label="Message options">'+icon("more",true)+'</button></div><div class="meta-time">'+esc(time(m.created_at))+readReceipt(m,receiptId)+'</div>';
+  return '<div id="msg-'+esc(m.id)+'" class="message-wrap '+(mine?"mine":"")+'">'+(!mine?avatar(profile(m.sender_id),"s"):"")+'<div class="bubble '+(mine?"mine":"")+'">'+(!mine&&state.chat.kind==="group"?'<div class="sender-tag">'+esc(display(profile(m.sender_id)))+'</div>':"")+quote+(m.kind==="text"?mentionify(esc(m.body),m.conversation_id)+lockedTextAction(m):chatMedia(m)+(m.body?'<div>'+esc(m.body)+'</div>':""))+reactionHtml(m.id)+'</div><button class="message-actions" data-action="message-options" data-id="'+esc(m.id)+'" aria-label="Message options">'+icon("more",true)+'</button></div><div class="meta-time">'+esc(time(m.created_at))+readReceipt(m,receiptId)+'</div>';
  }).join(""):(!legacyHistory&&chatRawSignature===""?'<div class="chat-load-placeholder" role="status"><span class="camera-spinner"></span>Loading chat…</div>':empty("chat",legacyHistory?"No older messages":"Say hello",legacyHistory?"Older history is read-only.":"Send a message.")));
 }
 function updateCallBanner(){const el=$("chat-call-banner");if(!el||!state.chat)return;const call=state.calls.find(x=>x.conversation_id===state.chat.id);el.innerHTML=call&&!callsController.active?'<div class="pending-banner" style="margin:7px 12px"><div class="row">'+icon("phone")+'<div class="grow"><b>Active '+esc(call.mode)+' call</b></div><button class="btn inline" data-action="join-call" data-id="'+call.id+'">Join</button></div></div>':"";}
+/* ---------- @mentions ---------- */
+const canEveryone=()=>!!(state.isMod||state.isOwner||state.me?.username===OWNER_USERNAME);
+function chatPeople(cid){return state.members.filter(m=>m.conversation_id===cid&&m.status==="accepted"&&m.user_id!==uid()).map(m=>profile(m.user_id)).filter(p=>p?.username);}
+function mentionify(html,cid){return html.replace(/(^|[\s(])@([a-z0-9_]{1,24})\b/gi,(all,pre,name)=>{const n=name.toLowerCase();
+ if(n==="everyone")return pre+'<span class="mention everyone">@everyone</span>';
+ const p=n===state.me?.username?state.me:state.members.filter(m=>m.conversation_id===cid).map(m=>profile(m.user_id)).find(x=>x?.username===n);
+ if(!p)return all;return pre+'<button class="mention'+(p.id===uid()?" me":"")+'" data-action="friend-profile" data-id="'+esc(p.id)+'">@'+esc(p.username)+'</button>';});}
+async function sendMentions(messageId,cid,body){if(!messageId||!body||!body.includes("@"))return;const names=new Set([...body.matchAll(/(^|[\s(])@([a-z0-9_]{1,24})\b/gi)].map(x=>x[2].toLowerCase()));if(!names.size)return;
+ const everyone=names.has("everyone")&&canEveryone();const ids=chatPeople(cid).filter(p=>names.has(p.username)).map(p=>p.id);if(!ids.length&&!everyone)return;
+ try{await api.rpc("mention_people",{p_message:messageId,p_users:ids,p_everyone:everyone});}catch{}}
+function mentionToken(input){const pos=input.selectionStart??input.value.length,before=input.value.slice(0,pos),m=before.match(/(^|\s)@([a-z0-9_]{0,24})$/i);return m?{q:m[2].toLowerCase(),start:pos-m[2].length-1,end:pos}:null;}
+function closeMentionPop(){$("mention-pop")?.remove();}
+function mentionSuggest(input){const t=mentionToken(input),cid=state.chat?.id;if(!t||!cid){closeMentionPop();return;}
+ const people=chatPeople(cid).filter(p=>!t.q||p.username.startsWith(t.q)||String(display(p)).toLowerCase().includes(t.q)).slice(0,6);
+ const all=canEveryone()&&"everyone".startsWith(t.q)&&state.members.filter(m=>m.conversation_id===cid&&m.status==="accepted").length>1;
+ if(!people.length&&!all){closeMentionPop();return;}
+ let pop=$("mention-pop");if(!pop){pop=document.createElement("div");pop.id="mention-pop";pop.className="mention-pop";$("message-form")?.before(pop);}
+ pop.innerHTML=(all?'<button class="mp-row everyone" data-mention="everyone"><span class="mp-all">@</span><span class="grow"><b>@everyone</b><small>Notify everyone in this chat</small></span></button>':"")+people.map(p=>'<button class="mp-row" data-mention="'+esc(p.username)+'">'+avatar(p,"s")+'<span class="grow"><b>'+esc(display(p))+modBadge(p.id)+'</b><small>@'+esc(p.username)+'</small></span></button>').join("");}
+document.addEventListener("pointerdown",e=>{const b=e.target.closest?.("#mention-pop [data-mention]");if(!b)return;e.preventDefault();const input=$("message-input");const t=input&&mentionToken(input);if(!t)return closeMentionPop();
+ const ins="@"+b.dataset.mention+" ";input.value=input.value.slice(0,t.start)+ins+input.value.slice(t.end);const at=t.start+ins.length;input.setSelectionRange(at,at);input.focus();hap("tick");closeMentionPop();input.dispatchEvent(new Event("input",{bubbles:true}));},true);
+document.addEventListener("click",e=>{if(!e.target.closest?.("#mention-pop,#message-input"))closeMentionPop();});
+let mentionsAt=0,mentionsBusy=false;
+async function checkMentions(){if(mentionsBusy||!uid()||Date.now()-mentionsAt<8000)return;mentionsAt=Date.now();mentionsBusy=true;const me=uid();
+ try{const key="relay-mentions-seen-"+me;let seen=localStorage.getItem(key);const rows=await api.get("message_mentions",{select:"id,conversation_id,sender_id,everyone,created_at",mentioned:"eq."+me,order:"created_at.desc",limit:"10"});if(uid()!==me)return;
+  if(!seen){localStorage.setItem(key,rows?.[0]?.created_at||new Date().toISOString());return;}
+  const fresh=(rows||[]).filter(r=>r.created_at>seen).reverse();if(!fresh.length)return;localStorage.setItem(key,fresh[fresh.length-1].created_at);
+  for(const r of fresh){if(state.view==="chat"&&state.chat?.id===r.conversation_id)continue;const c=state.conversations.find(x=>x.id===r.conversation_id);hap("long");toast(display(profile(r.sender_id))+(r.everyone?" pinged @everyone":" mentioned you")+(c?" in "+titleFor(c):""));}
+ }catch{}finally{mentionsBusy=false;}}
 async function sendMessage(body,kind="text",path=null,conversation=state.chat?.id,flick=false,options={}){
  if(!conversation)throw new Error("Choose a conversation first.");
  const row={conversation_id:conversation,sender_id:uid(),kind,body:body||"",media_path:path};if(flick&&state.v2)row.flick=true;
@@ -799,6 +827,7 @@ async function sendMessage(body,kind="text",path=null,conversation=state.chat?.i
  let inserted;
  try{inserted=await api.insert("messages",row);}
  catch(e){if(kind==="text"&&options.id&&uid()===row.sender_id){textDirectoryCache.delete(conversation);const found=await api.get("messages",{id:"eq."+row.id,conversation_id:"eq."+conversation,select:"id,sender_id,created_at",limit:"1"}).catch(()=>[]);if(found?.[0]?.sender_id===row.sender_id)inserted=found;else throw e;}else throw e;}
+ if(kind==="text"&&!options.retryMentions)void sendMentions(row.id,conversation,body);
  if(kind==="text"&&!options.id&&replyDraft?.conversation_id===conversation){replyDraft=null;if($("reply-draft"))$("reply-draft").innerHTML="";}
  if(state.chat?.id===conversation&&state.view==="chat")void loadChat().catch(()=>{});return inserted?.[0]||null;
 }
