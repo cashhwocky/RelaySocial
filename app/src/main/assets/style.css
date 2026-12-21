@@ -532,3 +532,10 @@ html:not(.reduce-motion) .chat-head2{animation:relay-appear .18s ease-out}
 .gemma-disclaimer{margin:12px 5px;padding:10px 14px;border-radius:14px;background:var(--surface);color:var(--muted);font-size:12px;text-align:center}
 .gemma-thinking{padding:8px}
 .gemma-screen .chat-head2 .gemma-mark{width:39px;height:39px}
+
+.startup-loading{display:flex;gap:10px;align-items:center;justify-content:center;color:var(--muted);padding:35px 10px}
+.retry-message{background:none;color:var(--accent);font-size:inherit;padding:0;text-decoration:underline}
+
+.locked-text-action{display:block;margin-top:8px;border:none;background:none;color:var(--accent);font-size:13px;font-weight:700;text-align:left;padding:2px 0;text-decoration:underline}
+.bubble.mine .locked-text-action{color:#1a1a1a}
+.history-return{display:block;margin:8px auto 2px;background:var(--surface);color:var(--text);padding:9px 14px;border-radius:20px;font-weight:700;font-size:13px}

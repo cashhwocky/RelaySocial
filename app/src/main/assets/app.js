@@ -108,7 +108,7 @@ function chatStyleSheet(cid){
  const img=cid?(wallInfo(cid).img||""):localWallPhoto("");
  const opt=(k,l)=>'<button class="wall-opt '+(cur===k?"on":"")+'" data-action="set-wall" data-id="'+esc((cid||"")+"|"+k)+'"><span class="wall-prev wall-'+k+'"></span><small>'+esc(l)+'</small></button>';
  sheet(cid?"Chat style":"Default chat background",'<div class="lbl">Background</div>'+(cid?'<p class="muted wall-share-note">Choosing a background shares it with everyone in this chat. Your default wallpaper stays private.</p>':"")+'<div class="walls">'+(cid?'<button class="wall-opt '+(!cur?"on":"")+'" data-action="set-wall" data-id="'+esc(cid)+'|"><span class="wall-prev wall-'+esc(wallInfo("").k)+'"></span><small>Default</small></button>':"")+WALLS.map(([k,l])=>opt(k,l)).join("")+'<button class="wall-opt '+(cur==="img"?"on":"")+'" data-action="pick-wall" data-id="'+esc(cid||"")+'"><span class="wall-prev wall-pick"'+(img?wallStyle(img):"")+'>'+(img?"":icon("image"))+'</span><small>'+(img?"Your photo":"Pick a photo")+'</small></button></div>'+(img&&cur==="img"?'<button class="linkbtn" data-action="pick-wall" data-id="'+esc(cid||"")+'">Choose a different photo</button>':"")+(cid&&!shared&&cp.bg==="img"&&localWallPhoto(cid)?'<button class="linkbtn" data-action="share-local-wall" data-id="'+esc(cid)+'">Share your current device photo</button>':"")+
- (c?'<div class="lbl">Friend emoji</div><div class="emoji-row">'+FRIEND_EMOJIS.map(e=>'<button class="emo '+(cp.emoji===e?"on":"")+'" data-action="set-emoji" data-id="'+esc(cid+"|"+e)+'">'+e+'</button>').join("")+'<button class="emo none '+(!cp.emoji?"on":"")+'" data-action="set-emoji" data-id="'+esc(cid)+'|" aria-label="No emoji">✕</button></div><div class="lbl">Nickname · only you see it</div><form id="nick-form" class="row"><input type="hidden" name="cid" value="'+esc(cid)+'"><label class="field grow"><input name="nick" maxlength="40" value="'+esc(cp.nick||"")+'" placeholder="'+esc(titleBase(c))+'"></label><button class="btn inline" type="submit">Save</button></form>'+prefRowHtml("toggle-pin",cid,"pin","Pin to top","Keep this chat above the others",!!cp.pinned):'<p class="muted" style="margin-top:12px">Used for every chat that doesn’t have its own background. Set one per chat from the palette button in a chat.</p>'),"chat-style");
+ (c?'<div class="lbl">Friend emoji</div><div class="emoji-row">'+FRIEND_EMOJIS.map(e=>'<button class="emo '+(cp.emoji===e?"on":"")+'" data-action="set-emoji" data-id="'+esc(cid+"|"+e)+'">'+e+'</button>').join("")+'<button class="emo none '+(!cp.emoji?"on":"")+'" data-action="set-emoji" data-id="'+esc(cid)+'|" aria-label="No emoji">✕</button></div><div class="lbl">Nickname · only you see it</div><form id="nick-form" class="row"><input type="hidden" name="cid" value="'+esc(cid)+'"><label class="field grow"><input name="nick" maxlength="40" value="'+esc(cp.nick||"")+'" placeholder="'+esc(titleBase(c))+'"></label><button class="btn inline" type="submit">Save</button></form>'+prefRowHtml("toggle-pin",cid,"pin","Pin to top","Keep this chat above the others",!!cp.pinned)+(textPolicy?settingRow("legacy-history","clock",legacyHistory?"Back to new texts":"Older chat history","Read-only archived messages"):""):'<p class="muted" style="margin-top:12px">Used for every chat that doesn’t have its own background. Set one per chat from the palette button in a chat.</p>'),"chat-style");
 }
 function pickWall(cid){const inp=document.createElement("input");inp.type="file";inp.accept="image/*";inp.onchange=()=>{const f=inp.files?.[0];if(!f)return;const url=URL.createObjectURL(f),im=new Image();im.onload=async()=>{try{const sc=Math.min(1,1080/Math.max(im.width,im.height)),cv=document.createElement("canvas");cv.width=Math.round(im.width*sc);cv.height=Math.round(im.height*sc);cv.getContext("2d").drawImage(im,0,0,cv.width,cv.height);
   if(cid){const photo=await new Promise(resolve=>cv.toBlob(resolve,"image/jpeg",.78));await setSharedWall(cid,"img",photo);}
@@ -182,6 +182,10 @@ function authScreen(){syncNativeBack();const reg=state.authMode==="register",for
 let textDevice=null,textDeviceJob=null,textDeviceUser=null,textPolicy=null,legacyHistory=false;
 let pendingTrust=null,securityError="",replyDraft=null,messageReactions=[],pinnedMessage=null;
 const textMarker="Encrypted message";
+const textDirectoryCache=new Map(),textDirectoryInflight=new Map(),pendingTextRows=new Map();
+let chatPoll=null,homeJob=null,chatLoadJob=null,chatLoadCid=null,bootLoading=false;
+const cachedTextDirectory=(cid)=>{const x=textDirectoryCache.get(cid);return x?.owner===uid()&&Date.now()-x.at<8000?x.directory:null;};
+
 async function ensureTextDevice(){
  const owner=uid();if(!owner)throw Error("Sign in to Relay");
  if(textDevice&&textDeviceUser===owner)return textDevice;
@@ -196,7 +200,14 @@ async function refreshTextSetup(){
  const owner=uid();if(!owner)return;
  try{const rows=await api.get("relay_text_policy",{select:"required,cutover_at",limit:"1"});if(uid()!==owner)return;textPolicy=rows?.[0]||null;if(textPolicy)await ensureTextDevice();}catch(e){securityError=e.message;}
 }
-async function textDirectory(cid,{approve=false}={}){
+async function textDirectory(cid,{approve=false,force=false}={}){
+ const owner=uid(),key=owner+":"+cid;
+ if(!approve&&!force){const cached=cachedTextDirectory(cid);if(cached)return cached;const job=textDirectoryInflight.get(key);if(job)return job;}
+ const job=fetchTextDirectory(cid,{approve}).then(directory=>{if(uid()===owner)textDirectoryCache.set(cid,{owner,at:Date.now(),directory});return directory;});
+ if(!approve)textDirectoryInflight.set(key,job);
+ try{return await job;}finally{if(textDirectoryInflight.get(key)===job)textDirectoryInflight.delete(key);}
+}
+async function fetchTextDirectory(cid,{approve=false}={}){
  const owner=uid(),d=await ensureTextDevice();
  // Re-read membership to avoid choosing recipients from an outdated cached group roster.
  const memberships=await api.get("conversation_members",{select:"user_id,status",conversation_id:"eq."+cid,status:"eq.accepted",limit:"9"});
@@ -208,12 +219,13 @@ async function textDirectory(cid,{approve=false}={}){
  const fingerprint=JSON.stringify(active.map(x=>[x.user_id,x.id,x.public_key]).sort((a,b)=>a[1].localeCompare(b[1])));
  if(approve&&approve!==fingerprint)throw Error("Device list changed again. Try sending another message.");
  if(!active.some(x=>x.id===d.id&&x.public_key===d.public_key&&x.user_id===owner))throw Error("This encryption device has been removed");
- for(const user of ids){
-  const rows=active.filter(x=>x.user_id===user),key="pins:"+owner+":"+user,previous=await RelayTextCrypto.getLocal(key);
+ const prior=await Promise.all(ids.map(user=>RelayTextCrypto.getLocal("pins:"+owner+":"+user)));
+ for(const [i,user] of ids.entries()){
+  const rows=active.filter(x=>x.user_id===user),key="pins:"+owner+":"+user,previous=prior[i];
   const result=RelayTextCrypto.assessDirectory(previous,rows);
   if(result.replaced)throw Error("A known encryption key changed unexpectedly. Sending is blocked.");
   if(result.changed&&!approve){changed.push(display(profile(user)));Object.entries(previous||{}).forEach(([id,pub])=>known.set(id,pub));}
-  else{const pins=result.pins;await RelayTextCrypto.setLocal(key,pins);Object.entries(pins).forEach(([id,pub])=>known.set(id,pub));}
+  else{const pins=result.pins;if(JSON.stringify(previous)!==JSON.stringify(pins))await RelayTextCrypto.setLocal(key,pins);Object.entries(pins).forEach(([id,pub])=>known.set(id,pub));}
  }
  const missing=ids.filter(id=>!active.some(x=>x.user_id===id));
  // Remember revoked public keys locally so older messages can still be authenticated.
@@ -224,9 +236,9 @@ async function decodeTextRows(cid,rows){
  if(!rows.some(r=>r.e2ee))return rows;
  const owner=uid(),current=()=>uid()===owner&&state.chat?.id===cid&&state.view==="chat";
  let directory;
- try{directory=await textDirectory(cid);}catch(e){
+ try{directory=await textDirectory(cid);if(rows.some(m=>m.e2ee&&!directory.senders.has(m.e2ee_sender)))directory=await textDirectory(cid,{force:true});}catch(e){
   if(current()){securityError=e.message;pendingTrust=null;}
-  return rows.map(m=>m.e2ee?{...m,body:"Could not access encryption keys. Tap Retry above.",textLocked:true}:m);
+  return rows.map(m=>m.e2ee?{...m,body:"Could not access encryption keys.",textLocked:true,lockAction:"retry-text"}:m);
  }
  if(current()){securityError="";if(pendingTrust?.cid===cid)pendingTrust=null;}
  let needsTrust=false,failed=false;
@@ -235,9 +247,9 @@ async function decodeTextRows(cid,rows){
   const ownBox=m.e2ee.boxes?.some(b=>b.d===directory.device.id);
   if(!ownBox)return {...m,body:"This text was sent before this device was registered. Ask the sender to resend it.",textLocked:true};
   const sender=directory.senders.get(m.e2ee_sender);
-  if(!sender&&directory.changed.length){needsTrust=true;return {...m,body:"New encryption device. Review it above to read this text.",textLocked:true};}
+  if(!sender&&directory.changed.length){needsTrust=true;return {...m,body:"New encryption device.",textLocked:true,lockAction:"review-text-device"};}
   try{if(!sender)throw Error("Unknown sender device");const body=await RelayTextCrypto.openText(m,m.e2ee,directory.device,sender);return {...m,body};}
-  catch{failed=true;return {...m,body:"Couldn't decrypt this text. Tap Retry above.",textLocked:true};}
+  catch{failed=true;return {...m,body:"Couldn't decrypt this text.",textLocked:true,lockAction:"retry-text"};}
  }));
  if(current()){
   if(needsTrust)pendingTrust={cid,owner,fingerprint:directory.fingerprint,names:directory.changed};
@@ -245,14 +257,16 @@ async function decodeTextRows(cid,rows){
  }
  return decoded;
 }
-function textSafetyBar(){
- if(!textPolicy)return "";
- const trust=pendingTrust?.cid===state.chat?.id&&pendingTrust?.owner===uid();
- return '<div class="text-security-bar">'+icon("lock",true)+'<span>'+(legacyHistory?"Older history · not end-to-end encrypted":trust?"Confirm new encryption device":securityError?"Encryption needs attention":"New texts use device encryption")+'</span>'+(trust?'<button data-action="review-text-device" type="button">Review</button>':securityError?'<button data-action="retry-text" type="button">Retry</button>':"")+'<button data-action="legacy-history" type="button">'+(legacyHistory?"New texts":"Older history")+'</button></div>';
-}
-function refreshTextSafety(){const bar=app.querySelector(".text-security-bar");if(bar)bar.outerHTML=textSafetyBar();}
+function lockedTextAction(m){return m.lockAction?'<button class="locked-text-action" data-action="'+esc(m.lockAction)+'">'+(m.lockAction==="review-text-device"?"Review device":"Retry")+'</button>':"";}
 function isLegacy(m){return !m.e2ee&&(m.kind==="text"||textPolicy?.cutover_at&&new Date(m.created_at)<new Date(textPolicy.cutover_at));}
-function visibleChatMessages(){return textPolicy?state.messages.filter(m=>legacyHistory?isLegacy(m):!isLegacy(m)):state.messages;}
+function visibleChatMessages(){
+ const rows=textPolicy?state.messages.filter(m=>legacyHistory?isLegacy(m):!isLegacy(m)):state.messages;
+ if(legacyHistory||!state.chat)return rows;
+ const ids=new Set(rows.map(m=>m.id));
+ return [...rows,...[...pendingTextRows.values()].filter(m=>m.conversation_id===state.chat.id&&m.sender_id===uid()&&!ids.has(m.id))].sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));
+}
+function refreshChatMessages(scroll=false){const list=$("message-list");if(!list||state.view!=="chat")return;const near=chatNearBottom(list);list.innerHTML=messageHtml();if(scroll||near)scrollChatBottom();void hydrate(list).then(()=>{if(list.isConnected&&(scroll||near))scrollChatBottom();});}
+
 async function securitySheet(){
  const owner=uid(),d=await ensureTextDevice(),rows=await api.get("relay_text_devices",{select:"id,label,created_at,revoked_at",user_id:"eq."+owner,order:"created_at.desc"});
  if(uid()!==owner)return;
@@ -271,29 +285,38 @@ const momentsList=()=>state.posts.filter(p=>p.kind==="moment"&&p.author_id!==uid
 const newMomentList=()=>momentsList().filter(p=>!viewedPost(p.id));
 function sparkTag(c){const sp=state.sparks.get(c?.id);return sp?'<span class="spark'+(sp.ends_soon?" soon":"")+'">⚡'+sp.days+(sp.ends_soon?' <i>⏳</i>':"")+'</span>':"";}
 async function loadHome(force=false){
- if(!uid())return;
- const [me,profiles,friendships,blocks,chats,members,posts,reactions,calls,callMembers]=await Promise.all([
- api.get("profiles",{select:"*",id:"eq."+uid(),limit:"1"}),api.get("profiles",{select:"id,username,display_name,avatar",limit:"400"}),api.get("friendships",{select:"*",order:"created_at.desc",limit:"300"}),api.get("blocks",{select:"*"}),
- api.get("conversations",{select:"*",order:"created_at.desc",limit:"200"}),api.get("conversation_members",{select:"*",limit:"1000"}),
- api.get("posts",{select:"*",order:"created_at.desc",limit:"80"}),api.get("reactions",{select:"post_id,user_id",limit:"1500"}),api.get("calls",{select:"*",ended_at:"is.null",order:"created_at.desc",limit:"30"}),api.get("call_members",{select:"*",user_id:"eq."+uid(),limit:"100"})
+ if(homeJob)return homeJob;
+ const job=fetchHome(force);homeJob=job;try{return await job;}finally{if(homeJob===job)homeJob=null;}
+}
+async function fetchHome(force=false){
+ const owner=uid();if(!owner)return;
+ const initial=!state.me;
+ // Start secondary requests independently. The initial chat screen does not need posts, sparks or calls.
+ const extra=Promise.all([
+ api.get("posts",{select:"*",order:"created_at.desc",limit:"80"}).catch(()=>state.posts),api.get("reactions",{select:"post_id,user_id",limit:"1500"}).catch(()=>state.reactions),api.get("calls",{select:"*",ended_at:"is.null",order:"created_at.desc",limit:"30"}).catch(()=>state.calls),api.get("call_members",{select:"*",user_id:"eq."+owner,limit:"100"}).catch(()=>state.callMembers),
+ api.rpc("my_sparks").catch(()=>[...state.sparks.values()]),api.get("post_views",{select:"post_id,viewer",limit:"2000"}).catch(()=>state.views)
  ]);
+ const [me,profiles,friendships,blocks,chats,members]=await Promise.all([
+ api.get("profiles",{select:"*",id:"eq."+owner,limit:"1"}),api.get("profiles",{select:"id,username,display_name,avatar",limit:"400"}),api.get("friendships",{select:"*",order:"created_at.desc",limit:"300"}),api.get("blocks",{select:"*"}),
+ api.get("conversations",{select:"*",order:"created_at.desc",limit:"200"}),api.get("conversation_members",{select:"*",limit:"1000"})
+ ]);
+ if(uid()!==owner)return;
  if(!me?.[0])throw new Error("This login is not a registered Relay account.");
- state.me=me[0];if(!textDevice&&(!textDeviceJob))void refreshTextSetup();state.profiles=new Map((profiles||[]).map(p=>[p.id,p]));state.profiles.set(uid(),state.me);
- state.friendships=friendships||[];state.blocks=blocks||[];state.conversations=chats||[];state.members=members||[];state.posts=posts||[];state.reactions=reactions||[];state.calls=calls||[];state.callMembers=callMembers||[];
+ state.me=me[0];if(!textDevice&&!textDeviceJob)void refreshTextSetup();state.profiles=new Map((profiles||[]).map(p=>[p.id,p]));state.profiles.set(owner,state.me);
+ state.friendships=friendships||[];state.blocks=blocks||[];state.conversations=chats||[];state.members=members||[];
+ if(initial){bootLoading=false;render();}
  const ids=allowedChats().map(c=>c.id);
  const recent=ids.length?await getMessages({conversation_id:"in.("+ids.join(",")+")",order:"created_at.desc",limit:"200"},"id,conversation_id,sender_id,body,kind,created_at"):[];
- if(state.v2){
-  const flickIds=(recent||[]).filter(m=>m.flick).map(m=>m.id);
-  const [opens,sparks,views]=await Promise.all([
-   flickIds.length?api.get("flick_opens",{select:"message_id,user_id,opened_at",message_id:"in.("+flickIds.join(",")+")"}).catch(()=>[]):[],
-   api.rpc("my_sparks").catch(()=>[]),
-   api.get("post_views",{select:"post_id,viewer",limit:"2000"}).catch(()=>[])]);
-  state.opens=opens||[];state.sparks=new Map((sparks||[]).map(x=>[x.conversation_id,x]));state.views=views||[];
- }
+ if(uid()!==owner)return;
+ const flickIds=(recent||[]).filter(m=>m.flick).map(m=>m.id);
+ const [secondary,opens]=await Promise.all([extra,flickIds.length?api.get("flick_opens",{select:"message_id,user_id,opened_at",message_id:"in.("+flickIds.join(",")+")"}).catch(()=>state.opens):[]]);
+ if(uid()!==owner)return;
+ const [posts,reactions,calls,callMembers,sparks,views]=secondary;
+ state.posts=posts||[];state.reactions=reactions||[];state.calls=calls||[];state.callMembers=callMembers||[];state.opens=opens||[];state.sparks=new Map((sparks||[]).map(x=>[x.conversation_id,x]));state.views=views||[];
  noticeIncoming(recent||[]);
- state.unopened=new Set((recent||[]).filter(m=>m.flick&&m.sender_id!==uid()&&!openedBy(m.id,uid())).map(m=>m.conversation_id));
+ state.unopened=new Set((recent||[]).filter(m=>m.flick&&m.sender_id!==owner&&!openedBy(m.id,owner)).map(m=>m.id?m.conversation_id:""));
  state.latest=new Map();state.unread=new Map();
- for(const m of recent||[]){if(!state.latest.has(m.conversation_id))state.latest.set(m.conversation_id,m);const c=state.conversations.find(x=>x.id===m.conversation_id);if(m.sender_id!==uid()&&c&&new Date(m.created_at)>new Date(myMembership(c)?.last_read_at||0))state.unread.set(c.id,(state.unread.get(c.id)||0)+1);}
+ for(const m of recent||[]){if(!state.latest.has(m.conversation_id))state.latest.set(m.conversation_id,m);const c=state.conversations.find(x=>x.id===m.conversation_id);if(m.sender_id!==owner&&c&&new Date(m.created_at)>new Date(myMembership(c)?.last_read_at||0))state.unread.set(c.id,(state.unread.get(c.id)||0)+1);}
  const snapshot=JSON.stringify([[...state.sparks],state.opens.length,state.views.length,[...state.unopened],state.me,state.friendships,state.conversations,state.members,state.posts,state.reactions,state.calls,state.callMembers,[...state.latest],[...state.unread]]);
  const changed=snapshot!==state.lastHomeKey;state.lastHomeKey=snapshot;
  if(force||changed){if(!state.navDragging&&!state.modal&&!state.view&&state.tab!=="camera"&&!state.attachment&&!state.mediaStream&&!callsController.active&&!document.activeElement?.matches("input,textarea,select"))render();}
@@ -318,26 +341,39 @@ window.RelayKeyboardChanged=open=>{const changed=Boolean(open)!==nativeKeyboardO
 document.addEventListener("focusin",e=>{if(e.target.id==="message-input"){syncChatViewport();pinChatBottom();}});
 window.addEventListener("resize",syncChatViewport,{passive:true});
 window.visualViewport?.addEventListener("resize",syncChatViewport,{passive:true});
+let chatRawSignature="",chatAuxAt=0;
 async function loadChat(force=false){
  if(!state.chat||state.view!=="chat")return;
- const current=state.chat.id;
- void loadSharedWall(current);
- const raw=await getMessages({conversation_id:"eq."+current,order:"created_at.desc",limit:"150"},"*");const rows=await decodeTextRows(current,raw||[]);
- const ids=rows.map(m=>m.id);
- const [rx,pins]=await Promise.all([ids.length?api.get("message_reactions",{message_id:"in.("+ids.join(",")+")",limit:"1000"}).catch(()=>[]):[],api.get("chat_pins",{conversation_id:"eq."+current,limit:"1"}).catch(()=>[])]);
- const fids=(rows||[]).filter(m=>m.flick).map(m=>m.id);
- if(state.v2&&fids.length){try{const o=await api.get("flick_opens",{select:"message_id,user_id,opened_at",message_id:"in.("+fids.join(",")+")"});const known=new Set(state.opens.map(x=>x.message_id+x.user_id));for(const x of o||[])if(!known.has(x.message_id+x.user_id))state.opens.push(x);}catch{}}
- if(state.chat?.id!==current||state.view!=="chat")return;
- messageReactions=rx||[];pinnedMessage=pins?.[0]||null;refreshPinned();refreshTextSafety();
- const ordered=(rows||[]).reverse(),key=JSON.stringify([ordered.map(x=>[x.id,x.textLocked||false,x.body]),state.opens.length,JSON.stringify(messageReactions),pinnedMessage?.message_id,state.members.filter(x=>x.conversation_id===current&&x.user_id!==uid()).map(x=>[x.user_id,x.last_read_at])]);
- if(force||key!==state.lastChatKey){
-  state.messages=ordered;state.lastChatKey=key;refreshPinned();
-  const list=$("message-list");if(list){const near=chatNearBottom(list);list.innerHTML=messageHtml();if(force||near||Date.now()<keyboardPinUntil)scrollChatBottom();await hydrate(list);if(list.isConnected&&(force||near||Date.now()<keyboardPinUntil))scrollChatBottom();}
-  const mine=state.members.find(x=>x.conversation_id===current&&x.user_id===uid());
-  if(!document.hidden&&!ordered.some(m=>m.textLocked&&m.sender_id!==uid()&&new Date(m.created_at)>new Date(mine?.last_read_at||0))&&ordered.some(m=>m.sender_id!==uid()&&new Date(m.created_at)>new Date(mine?.last_read_at||0))){
-   await api.rpc("mark_read",{p_conversation:current});
-   if(mine)mine.last_read_at=new Date().toISOString();
-  }
+ const cid=state.chat.id;if(chatLoadJob&&chatLoadCid===cid){if(!force)return chatLoadJob;const old=chatLoadJob;await old.catch(()=>{});if(state.chat?.id!==cid||state.view!=="chat")return;if(chatLoadJob===old){chatLoadJob=null;chatLoadCid=null;}if(chatLoadJob)return chatLoadJob;}
+ const job=fetchChat(force);chatLoadJob=job;chatLoadCid=cid;
+ try{return await job;}finally{if(chatLoadJob===job){chatLoadJob=null;chatLoadCid=null;}}
+}
+async function fetchChat(force=false){
+ const current=state.chat.id,owner=uid(),still=()=>uid()===owner&&state.chat?.id===current&&state.view==="chat";
+ const raw=await getMessages({conversation_id:"eq."+current,order:"created_at.desc",limit:"150"},"*");
+ if(!still())return;
+ const signature=JSON.stringify(raw||[]),changed=signature!==chatRawSignature;
+ let ordered=state.messages;
+ if(force||changed||ordered.some(m=>m.textLocked)){
+  const rows=await decodeTextRows(current,raw||[]);if(!still())return;
+  ordered=rows.reverse();state.messages=ordered;chatRawSignature=signature;
+  for(const m of ordered)pendingTextRows.delete(m.id);
+  const key=JSON.stringify(ordered.map(x=>[x.id,x.textLocked||false,x.body]));
+  if(force||key!==state.lastChatKey){state.lastChatKey=key;refreshChatMessages(force);refreshPinned();}
+  
+ }
+ if(force||changed||Date.now()-chatAuxAt>6000){
+  chatAuxAt=Date.now();void loadSharedWall(current);
+  const ids=ordered.map(m=>m.id),fids=ordered.filter(m=>m.flick).map(m=>m.id);
+  const [rx,pins,opens]=await Promise.all([ids.length?api.get("message_reactions",{message_id:"in.("+ids.join(",")+")",limit:"1000"}).catch(()=>[]):[],api.get("chat_pins",{conversation_id:"eq."+current,limit:"1"}).catch(()=>[]),state.v2&&fids.length?api.get("flick_opens",{select:"message_id,user_id,opened_at",message_id:"in.("+fids.join(",")+")"}).catch(()=>[]):[]]);
+  if(!still())return;
+  const before=JSON.stringify([messageReactions,pinnedMessage,state.opens.length]);
+  messageReactions=rx||[];pinnedMessage=pins?.[0]||null;const known=new Set(state.opens.map(x=>x.message_id+x.user_id));for(const x of opens||[])if(!known.has(x.message_id+x.user_id))state.opens.push(x);
+  if(before!==JSON.stringify([messageReactions,pinnedMessage,state.opens.length])){refreshPinned();refreshChatMessages();}
+ }
+ const mine=state.members.find(x=>x.conversation_id===current&&x.user_id===owner);
+ if(!document.hidden&&!ordered.some(m=>m.textLocked&&m.sender_id!==owner&&new Date(m.created_at)>new Date(mine?.last_read_at||0))&&ordered.some(m=>m.sender_id!==owner&&new Date(m.created_at)>new Date(mine?.last_read_at||0))){
+  const at=new Date().toISOString();if(mine)mine.last_read_at=at;void api.rpc("mark_read",{p_conversation:current}).catch(()=>{if(mine&&mine.last_read_at===at)mine.last_read_at=null;});
  }
 }
 let typingInterval=null,typingTimeout=null,typingChat=null,typingSent=0,typingReceiveBusy=false;
@@ -430,7 +466,12 @@ async function pollTyping(){
  }catch{const el=$("typing-status");if(el)el.hidden=true;}finally{typingReceiveBusy=false;}
 }
 document.addEventListener("input",e=>{if(e.target.id==="message-input")sendTyping();});
-function poll(){if(!window.RelayNative&&webNotificationsEnabled())void registerWebPush(false).catch(()=>{});clearInterval(typingInterval);typingInterval=setInterval(()=>{void pollTyping();void checkTypingNotices();},1600);clearInterval(state.poll);state.poll=setInterval(async()=>{if(!uid()||state.loading||document.hidden)return;state.loading=true;try{await loadHome();await loadChat();if(state.view==="chat")updateCallBanner();else if(!state.modal&&!state.view&&state.tab==="chats"&&!callsController.active&&incomingCall())updateIncoming();}catch(e){if(!api.session){stopSession();authScreen();}}finally{state.loading=false;}},4200);}
+function poll(){
+ if(!window.RelayNative&&webNotificationsEnabled())void registerWebPush(false).catch(()=>{});
+ clearInterval(typingInterval);typingInterval=setInterval(()=>{void pollTyping();void checkTypingNotices();},1600);
+ clearInterval(chatPoll);chatPoll=setInterval(()=>{if(uid()&&!document.hidden&&state.view==="chat")void loadChat().catch(()=>{});},2400);
+ clearInterval(state.poll);state.poll=setInterval(async()=>{if(!uid()||state.loading||document.hidden)return;state.loading=true;try{await loadHome();if(state.view==="chat"){updateCallBanner();const receipt=app.querySelector(".read-receipt");if(receipt){const visible=visibleChatMessages(),last=visible.find(m=>m.id===C.latestReceiptMessageId(visible,uid()));if(last&&!last.localStatus){const host=receipt.parentElement;const next=readReceipt(last,last.id);if(next&&host)receipt.outerHTML=next;}}}else if(!state.modal&&!state.view&&state.tab==="chats"&&!callsController.active&&incomingCall())updateIncoming();}catch(e){if(!api.session){stopSession();authScreen();}}finally{state.loading=false;}},8000);
+}
 function incomingCall(){return state.calls.find(c=>c.creator!==uid()&&Date.now()-new Date(c.created_at).getTime()<120000&&!state.callMembers.find(m=>m.call_id===c.id&&["declined","left"].includes(m.state)));}
 function incomingHtml(){const c=incomingCall();if(!c||callsController.active)return"";const conv=state.conversations.find(x=>x.id===c.conversation_id);return '<div class="pending-banner"><div class="row">'+avatar(profile(c.creator))+'<div class="grow"><b>'+esc(titleFor(conv))+'</b><div class="muted">Incoming '+esc(c.mode)+' call</div></div>'+btn("decline-call","Decline","end","danger",c.id)+btn("join-call","Accept","phone","primary",c.id)+'</div></div>';}
 function updateIncoming(){const el=$("incoming-banner");if(el)el.innerHTML=incomingHtml();}
@@ -500,10 +541,11 @@ function friendsScreen(){
 function newChatSheet(){
  let friends=acceptedFriends();sheet("New chat",friends.length?'<form id="new-chat-form"><div class="fieldlabel">Group name (for multiple friends)</div><label class="field"><input name="name" maxlength="64" placeholder="Weekend crew"></label><div class="section-title">Choose friends</div>'+friends.map(p=>'<label class="user-row">'+avatar(p)+'<div class="grow"><b>'+esc(display(p))+'</b><div class="muted">@'+esc(p.username)+'</div></div><input type="checkbox" name="friend" value="'+p.id+'" style="accent-color:var(--accent);width:22px;height:22px"></label>').join("")+'<button type="submit" class="btn full" style="margin-top:18px">Create chat</button></form>':empty("users","No accepted friends yet","Add someone first.","tab-friends","Find friends"),"new-chat");
 }
-async function openChat(id){const c=state.conversations.find(x=>x.id===id);if(!c||myMembership(c)?.status!=="accepted")throw new Error("Conversation is unavailable.");hideSheet();stopTyping();cancelVoice();stopCamera();state.chat=c;state.view="chat";legacyHistory=false;pendingTrust=null;replyDraft=null;messageReactions=[];pinnedMessage=null;state.messages=[];state.lastChatKey="";securityError="";sharedWall=null;wallSeq++;if(!textPolicy)await refreshTextSetup();render();await loadChat(true);}
-function chatScreen(){const c=state.chat,other=c.kind==="direct"?state.members.find(m=>m.conversation_id===c.id&&m.user_id!==uid())?.user_id:null,sp=state.sparks.get(c.id);return '<div class="screen chat-screen chat2">'+chatWall(c.id)+'<header class="chat-head2">'+btn("back","Back","back","flat")+'<button class="chat-who" data-action="'+(other?"friend-profile":"chat-options")+'" data-id="'+esc(other||"")+'">'+avatarFor(c)+(other?petBuddy(profile(other),"xs"):"")+'<span class="grow"><b>'+esc(titleFor(c))+friendEmoji(c)+'</b><small>'+(c.kind==="group"?state.members.filter(m=>m.conversation_id===c.id&&m.status==="accepted").length+" members":"Private chat")+(sp?' · <span class="spk">⚡'+sp.days+' days</span>':"")+'</small></span></button>'+btn("start-voice","Voice call","phone","gbtn callv")+btn("start-video","Video call","video","gbtn callc")+btn("chat-style","Chat style and background","palette","gbtn",c.id)+'</header>'+textSafetyBar()+'<div id="chat-call-banner"></div><div id="pinned-message">'+pinBar()+'</div><div id="message-list" class="message-list">'+messageHtml()+'</div><div id="typing-status" class="typing-status" role="status" hidden></div><div id="reply-draft">'+replyBar()+'</div><form id="message-form" class="composer2"'+(legacyHistory?' hidden':'')+' >'+btn("quick-camera","Send a Flick","camera","capmini",c.id)+'<label class="field glassfield"><textarea name="message" id="message-input" rows="1" maxlength="4000" placeholder="Chat…"></textarea>'+btn("attach-chat","Attach","image","flat")+btn("voice-note","Voice note","mic","flat")+'</label><button type="submit" class="iconbtn sendbtn" aria-label="Send">'+icon("send")+'</button></form></div>';}
+async function openChat(id){const c=state.conversations.find(x=>x.id===id);if(!c||myMembership(c)?.status!=="accepted")throw new Error("Conversation is unavailable.");hideSheet();stopTyping();cancelVoice();stopCamera();state.chat=c;state.view="chat";legacyHistory=false;pendingTrust=null;replyDraft=null;messageReactions=[];pinnedMessage=null;state.messages=[];chatRawSignature="";chatAuxAt=0;state.lastChatKey="";securityError="";sharedWall=null;wallSeq++;render();if(!textPolicy)void refreshTextSetup().then(()=>{if(textPolicy&&state.chat?.id===id&&state.view==="chat")void loadChat(true).catch(()=>{});});else void textDirectory(id).catch(()=>{});await loadChat(true);}
+function chatScreen(){const c=state.chat,other=c.kind==="direct"?state.members.find(m=>m.conversation_id===c.id&&m.user_id!==uid())?.user_id:null,sp=state.sparks.get(c.id);return '<div class="screen chat-screen chat2">'+chatWall(c.id)+'<header class="chat-head2">'+btn("back","Back","back","flat")+'<button class="chat-who" data-action="'+(other?"friend-profile":"chat-options")+'" data-id="'+esc(other||"")+'">'+avatarFor(c)+(other?petBuddy(profile(other),"xs"):"")+'<span class="grow"><b>'+esc(titleFor(c))+friendEmoji(c)+'</b><small>'+(c.kind==="group"?state.members.filter(m=>m.conversation_id===c.id&&m.status==="accepted").length+" members":"Private chat")+(sp?' · <span class="spk">⚡'+sp.days+' days</span>':"")+'</small></span></button>'+btn("start-voice","Voice call","phone","gbtn callv")+btn("start-video","Video call","video","gbtn callc")+btn("chat-style","Chat style and background","palette","gbtn",c.id)+'</header>'+'<div id="chat-call-banner"></div><div id="pinned-message">'+pinBar()+'</div><div id="message-list" class="message-list">'+messageHtml()+'</div><div id="typing-status" class="typing-status" role="status" hidden></div><div id="reply-draft">'+replyBar()+'</div><form id="message-form" class="composer2"'+(legacyHistory?' hidden':'')+' >'+btn("quick-camera","Send a Flick","camera","capmini",c.id)+'<label class="field glassfield"><textarea name="message" id="message-input" rows="1" maxlength="4000" placeholder="Chat…"></textarea>'+btn("attach-chat","Attach","image","flat")+btn("voice-note","Voice note","mic","flat")+'</label><button type="submit" class="iconbtn sendbtn" aria-label="Send">'+icon("send")+'</button></form></div>';}
 function flickCard(m,mine){let label,act="";if(mine){label=openedByOther(m.id)?"Opened":"Delivered";}else if(openedBy(m.id,uid())){label="Opened";}else{label="Tap to open";act=' data-action="open-flick" data-id="'+esc(m.id)+'"';}return '<button class="flick-tile '+(act?"fresh":"")+(mine?" mine":"")+'"'+act+'><span class="ft-blur"></span><span class="ft-in"><span class="ft-icon">'+icon(m.kind==="video"?"video":"camera")+'</span><b>'+(act?"Tap to open Flick":"Flick")+'</b><small>'+(m.kind==="video"?"Video":"Photo")+' · '+(act?"view once":label)+'</small></span></button>';}
 function readReceipt(m,receiptId){
+ if(m.localStatus)return '<span class="read-receipt">'+(m.localStatus==="sending"?"Sending…":m.localStatus==="failed"?'<button class="retry-message" data-action="retry-message" data-id="'+esc(m.id)+'">Not sent · Retry</button>':"✓ Sent")+'</span>';
  if(!prefs.receipts||m.id!==receiptId||m.sender_id!==uid()||m.flick||!state.chat)return "";
  const peers=state.members.filter(x=>x.conversation_id===m.conversation_id&&x.user_id!==uid()&&x.status==="accepted");
  const read=peers.filter(x=>x.last_read_at&&new Date(x.last_read_at)>=new Date(m.created_at)).length;
@@ -520,35 +562,44 @@ function reactionHtml(id){const rows=messageReactions.filter(r=>r.message_id===i
  return counts.size?'<div class="msg-reactions">'+[...counts].map(([e,n])=>'<button type="button" class="react-pill '+(rows.some(r=>r.emoji===e&&r.user_id===uid())?"mine":"")+'" data-action="react-message" data-id="'+esc(id+"|"+e)+'">'+e+' '+n+'</button>').join("")+'</div>':"";}
 function messageHtml(){
  const visible=visibleChatMessages(),receiptId=legacyHistory?null:C.latestReceiptMessageId(visible,uid());
- return visible.length?'<div class="date-divider">'+(legacyHistory?"Archived history":"Conversation")+'</div>'+visible.map(m=>{
+ return (legacyHistory?'<button class="history-return" data-action="legacy-history">Back to new texts</button>':"")+(visible.length?'<div class="date-divider">'+(legacyHistory?"Archived history · not end-to-end encrypted":"Conversation")+'</div>'+visible.map(m=>{
   const mine=m.sender_id===uid(),reply=m.reply_to?state.messages.find(x=>x.id===m.reply_to):null;
   if(m.flick)return '<div id="msg-'+esc(m.id)+'" class="message-wrap '+(mine?"mine":"")+'">'+(!mine?avatar(profile(m.sender_id),"s"):"")+flickCard(m,mine)+'</div><div class="meta-time">'+esc(time(m.created_at))+'</div>';
   const quote=m.reply_to?'<button class="msg-quote" data-action="jump-msg" data-id="'+esc(m.reply_to)+'"><b>'+esc(reply?display(profile(reply.sender_id)):"Reply")+'</b><small>'+esc(snippet(reply))+'</small></button>':"";
-  return '<div id="msg-'+esc(m.id)+'" class="message-wrap '+(mine?"mine":"")+'">'+(!mine?avatar(profile(m.sender_id),"s"):"")+'<div class="bubble '+(mine?"mine":"")+'">'+(!mine&&state.chat.kind==="group"?'<div class="sender-tag">'+esc(display(profile(m.sender_id)))+'</div>':"")+quote+(m.kind==="text"?esc(m.body):mediaTag(m.media_path,m.kind)+(m.body?'<div>'+esc(m.body)+'</div>':""))+reactionHtml(m.id)+'</div><button class="message-actions" data-action="message-options" data-id="'+esc(m.id)+'" aria-label="Message options">'+icon("more",true)+'</button></div><div class="meta-time">'+esc(time(m.created_at))+readReceipt(m,receiptId)+'</div>';
- }).join(""):empty("chat",legacyHistory?"No older messages":"Say hello",legacyHistory?"Older history is read-only.":"Send an encrypted text.");
+  return '<div id="msg-'+esc(m.id)+'" class="message-wrap '+(mine?"mine":"")+'">'+(!mine?avatar(profile(m.sender_id),"s"):"")+'<div class="bubble '+(mine?"mine":"")+'">'+(!mine&&state.chat.kind==="group"?'<div class="sender-tag">'+esc(display(profile(m.sender_id)))+'</div>':"")+quote+(m.kind==="text"?esc(m.body)+lockedTextAction(m):mediaTag(m.media_path,m.kind)+(m.body?'<div>'+esc(m.body)+'</div>':""))+reactionHtml(m.id)+'</div><button class="message-actions" data-action="message-options" data-id="'+esc(m.id)+'" aria-label="Message options">'+icon("more",true)+'</button></div><div class="meta-time">'+esc(time(m.created_at))+readReceipt(m,receiptId)+'</div>';
+ }).join(""):empty("chat",legacyHistory?"No older messages":"Say hello",legacyHistory?"Older history is read-only.":"Send a message."));
 }
 function updateCallBanner(){const el=$("chat-call-banner");if(!el||!state.chat)return;const call=state.calls.find(x=>x.conversation_id===state.chat.id);el.innerHTML=call&&!callsController.active?'<div class="pending-banner" style="margin:7px 12px"><div class="row">'+icon("phone")+'<div class="grow"><b>Active '+esc(call.mode)+' call</b></div><button class="btn inline" data-action="join-call" data-id="'+call.id+'">Join</button></div></div>':"";}
-async function sendMessage(body,kind="text",path=null,conversation=state.chat?.id,flick=false){
+async function sendMessage(body,kind="text",path=null,conversation=state.chat?.id,flick=false,options={}){
  if(!conversation)throw new Error("Choose a conversation first.");
  const row={conversation_id:conversation,sender_id:uid(),kind,body:body||"",media_path:path};if(flick&&state.v2)row.flick=true;
  if(kind==="text"){
   if(path||flick)throw Error("Invalid text");
-  const owner=uid(),directory=await textDirectory(conversation);
+  const owner=uid(),directory=await textDirectory(conversation,{force:!!options.force});
   if(directory.missing.length)throw Error("Everyone in this chat must update Relay before encrypted texts can be sent.");
   if(directory.changed.length){
    pendingTrust={cid:conversation,owner,fingerprint:directory.fingerprint};
    sheet("New encryption device",'<p>One or more people in this chat have a new device: '+esc(directory.changed.join(", "))+'. Only continue if you know they added the device. No key entry needed.</p><button class="btn full" data-action="approve-device-change">Trust new devices</button>',"trust-device");
    throw Error("Confirm the device change before sending.");
   }
-  const meta={id:crypto.randomUUID(),conversation_id:conversation,sender_id:owner,e2ee_sender:directory.device.id};
+  const meta={id:options.id||crypto.randomUUID(),conversation_id:conversation,sender_id:owner,e2ee_sender:directory.device.id};
   const payload=await RelayTextCrypto.sealText(meta,body,directory.device,directory.active);
   if(uid()!==owner)throw Error("Session changed");
-  Object.assign(row,meta,{body:textMarker,e2ee:payload});if(replyDraft?.conversation_id===conversation)row.reply_to=replyDraft.id;
+  Object.assign(row,meta,{body:textMarker,e2ee:payload});if(options.replyTo)row.reply_to=options.replyTo;else if(replyDraft?.conversation_id===conversation&&!options.id)row.reply_to=replyDraft.id;
  }
- await api.insert("messages",row);
- if(kind==="text"&&replyDraft?.conversation_id===conversation){replyDraft=null;if($("reply-draft"))$("reply-draft").innerHTML="";}
- if(state.chat?.id===conversation&&state.view==="chat")await loadChat(true);
+ let inserted;
+ try{inserted=await api.insert("messages",row);}
+ catch(e){if(kind==="text"&&options.id&&uid()===row.sender_id){textDirectoryCache.delete(conversation);const found=await api.get("messages",{id:"eq."+row.id,conversation_id:"eq."+conversation,select:"id,sender_id,created_at",limit:"1"}).catch(()=>[]);if(found?.[0]?.sender_id===row.sender_id)inserted=found;else throw e;}else throw e;}
+ if(kind==="text"&&!options.id&&replyDraft?.conversation_id===conversation){replyDraft=null;if($("reply-draft"))$("reply-draft").innerHTML="";}
+ if(state.chat?.id===conversation&&state.view==="chat")void loadChat().catch(()=>{});return inserted?.[0]||null;
 }
+async function deliverQueuedText(m){
+ if(m.sender_id!==uid()||m.localStatus==="sending")return;
+ m.localStatus="sending";if(state.chat?.id===m.conversation_id)refreshChatMessages(true);
+ try{const sent=await sendMessage(m.body,"text",null,m.conversation_id,false,{id:m.id,replyTo:m.reply_to,force:m.retry});if(uid()!==m.sender_id)return;m.localStatus="sent";if(sent?.created_at)m.created_at=sent.created_at;}catch(e){if(uid()!==m.sender_id)return;m.localStatus="failed";m.retry=true;err(e);}
+ if(state.chat?.id===m.conversation_id&&state.view==="chat")refreshChatMessages(true);
+}
+function queueText(text){const cid=state.chat?.id,owner=uid();if(!cid||!owner||!text||legacyHistory)return;const m={id:crypto.randomUUID(),conversation_id:cid,sender_id:owner,kind:"text",body:text,created_at:new Date().toISOString(),reply_to:replyDraft?.conversation_id===cid?replyDraft.id:null,localStatus:"queued"};pendingTextRows.set(m.id,m);replyDraft=null;if($("reply-draft"))$("reply-draft").innerHTML="";if($("message-input"))$("message-input").value="";void deliverQueuedText(m);}
 async function sendFile(file,conversation=state.chat?.id,flick=false,quiet=false){if(!conversation)throw new Error("Choose a chat.");if(!quiet)toast("Uploading…");const media=await api.upload(file,"chat/"+conversation+"/"+uid());await sendMessage("",media.kind,media.path,conversation,flick&&media.kind!=="audio");if(!quiet)toast("Sent");}
 function momentCard(p,tall){const a=profile(p.author_id);return '<button class="mtile'+(tall?" tall":"")+(viewedPost(p.id)||p.author_id===uid()?"":" fresh")+'" data-action="view-moment" data-id="'+esc(p.id)+'">'+(p.media_path?mediaTag(p.media_path,p.media_kind,"mt-media"):'<span class="mt-text">'+esc(p.body)+'</span>')+'<span class="mt-av ring sm"><span>'+avatar(a,"s")+'</span></span><span class="mt-meta">'+(p.body&&p.media_path?'<b>'+esc(p.body)+'</b>':'')+'<small>'+esc(display(a))+' · '+esc(time(p.created_at))+'</small></span></button>';}
 function momentsScreen(){
@@ -563,7 +614,7 @@ async function openPost(id){const p=state.posts.find(x=>x.id===id);if(!p)throw n
 function profileScreen(){const p=state.me,mine=state.posts.filter(x=>x.author_id===uid()&&x.kind==="moment"),views=id=>state.views.filter(v=>v.post_id===id&&v.viewer!==uid()).length,total=mine.reduce((n,x)=>n+views(x.id),0),top=[...state.sparks.values()].sort((a,b)=>b.days-a.days).slice(0,4);
  return '<div class="screen you2"><div class="splash-bg"></div><header class="topbar clear"><span class="grow"></span>'+btn("settings","Settings","settings","gbtn")+'</header><div class="content"><div class="hero"><button class="hero-av" data-action="avatar-editor" aria-label="Edit avatar">'+avatar(p,"xl")+petBuddy(p,"l")+'</button><h1>'+esc(display(p))+'</h1><div class="handle">@'+esc(p.username)+'</div>'+(p.bio?'<p class="bio" data-action="edit-profile">'+esc(p.bio)+'</p>':'<button class="addbio" data-action="edit-profile">+ Add a bio</button>')+'<div class="row hero-btns"><button class="chip on" data-action="avatar-editor">✏️ Edit avatar</button><button class="chip" data-action="edit-profile">Edit profile</button></div></div><div class="stats"><span><b>'+acceptedFriends().length+'</b>Friends</span><span><b>⚡'+state.sparks.size+'</b>Sparks</span><span><b>'+mine.length+'</b>Moments</span></div><div class="lbl">My Moment'+(mine.length?' · <button class="linkbtn inline" data-action="moment-viewers">'+total+' views</button>':"")+'</div><div class="hscroll">'+mine.map(x=>'<button class="mtile mini" data-action="view-moment" data-id="'+esc(x.id)+'">'+(x.media_path?mediaTag(x.media_path,x.media_kind,"mt-media"):'<span class="mt-text">'+esc(x.body)+'</span>')+'<span class="mt-meta"><small>👁 '+views(x.id)+'</small></span></button>').join("")+'<button class="mtile mini add" data-action="tab" data-id="camera">'+icon("plus")+'</button></div>'+'<div class="lbl">Photos on my profile</div>'+(state.myPhotos==null?'<div class="muted" style="padding:6px 4px">Loading…</div>':photoGrid(state.myPhotos,true))+'<p class="muted small" style="margin:8px 4px 0">Anyone on Relay who opens your profile can see these.</p>'+(top.length?'<div class="lbl">Top Sparks</div><div class="topsparks">'+top.map(x=>{const c=state.conversations.find(c=>c.id===x.conversation_id);return c?'<button data-action="open-chat" data-id="'+c.id+'">'+avatarFor(c)+'<span class="spk">⚡'+x.days+'</span></button>':"";}).join("")+'</div>':"")+(window.RelayNative?.checkUpdate?'<div class="lbl">App</div><div class="update-slot">'+updateBanner()+'</div><div class="cardlist">'+settingRow("check-update","check","Check for updates","Installed: build "+(window.RelayNative.buildNumber?.()||"?"))+'</div>':"")+(window.RelayNative?.ringerEnabled?'<div class="lbl">Calls</div><div class="cardlist">'+settingRow("toggle-ringer","bell","Ring when Relay is closed",window.RelayNative.ringerEnabled()?"On":"Off")+'</div>':"")+'</div>'+nav()+'</div>';}
 const settingRow=(a,i,title,desc="")=>'<button class="settings-row" data-action="'+a+'"><span class="iconbtn">'+icon(i,true)+'</span><div class="grow"><b>'+esc(title)+'</b><div class="muted">'+esc(desc)+'</div></div>'+icon("chev",true)+'</button>';
-function settingsScreen(){return '<div class="screen full">'+header("Settings","",true)+'<div class="content"><div class="row" style="padding:16px 0">'+avatar(state.me,"l")+'<div class="grow"><h2 style="margin:0">'+esc(display(state.me))+'</h2><span class="muted">@'+esc(state.me.username)+'</span></div></div><div class="section-title">Account</div>'+settingRow("edit-profile","edit","Edit profile","Change your display name")+settingRow("avatar-editor","smile","Customize avatar","Your original Relay character")+settingRow("text-security","shield","Text security","Manage encryption devices")+'<div class="section-title">Notifications</div>'+settingRow("toggle-chat-notifications","bell","Chat notifications",window.RelayNative?.chatNotificationsEnabled?(window.RelayNative.chatNotificationsEnabled()?"On · Android notifications":"Off"):(webNotificationsEnabled()?(webPushRegistered?"On · background push":"On · while Relay is running"):"Off · tap to allow"))+'<div class="plus-card"><span class="plus-badge">'+icon("sparkle")+'</span><span class="grow"><b>Relay+</b><small>Every extra, free for everyone. No subscription.</small></span></div><div class="section-title">Make it yours</div>'+prefChoice("launch","home","or hold any dock icon")+prefChoice("accent","palette")+prefChoice("base","moon")+settingRow("chat-style","image","Default chat background",(WALLS.find(w=>w[0]===prefs.chatBg)||["","Your photo"])[1])+prefChoice("bubble","chat")+prefChoice("textSize","type")+settingRow("avatar-pet","paw","Pet buddy",PET_NAMES[C.normalizeAvatar(state.me.avatar).pet]||"No pet")+'<div class="section-title">Chats</div>'+(window.RelayNative?.typingNotificationsEnabled?prefRowHtml("toggle-typing-notifications","","bell","Typing notifications","Get a notification when a friend starts typing",window.RelayNative.typingNotificationsEnabled()):prefToggle("typingNotifications","bell","Typing notifications","Notify when a friend starts typing"))+prefToggle("typingList","chat","Typing in your chat list","See who’s typing without opening the chat")+prefToggle("receipts","check","Read receipts","Show Sent / Read under your messages")+prefToggle("sparks","bolt","Spark counts","Show ⚡ streak days next to friends")+prefToggle("bestEmoji","smile","Friend emojis","Show the emojis you pick for friends")+prefToggle("rings","clock","Moments on Chats","Show friends’ Moments above your chats")+prefToggle("compact","users","Compact chat list","Fit more chats on screen")+prefToggle("enterSend","send","Enter to send","Shift + Enter makes a new line")+'<div class="section-title">Camera</div>'+prefToggle("rearFirst","camera","Start on back camera","Open the camera facing away from you")+prefToggle("mirrorSave","flip","Mirror selfies","Save front camera shots the way you see them")+'<div class="section-title">Feel</div>'+prefToggle("haptics","sparkle","Haptics","Little taps when you press things")+prefToggle("motion","sparkle","Animations","Subtle motion between screens")+prefToggle("petMotion","paw","Pet animations","Let your pet bounce next to your avatar")+'<div class="section-title">Calls</div>'+(window.RelayNative?.ringerEnabled?settingRow("toggle-ringer","bell","Ring when Relay is closed",window.RelayNative.ringerEnabled()?"On · calls show up like phone calls":"Off · calls only ring inside the app"):'<div class="notice">'+icon("bell",true)+' On iPhone, keep Relay open to receive calls. A call keeps going if you briefly switch apps, but iOS may pause it.</div>')+'<div class="section-title">Privacy & safety</div><div class="notice">'+icon("lock",true)+' Private accounts are enforced by the server. Only accepted friends can start messages and calls. Group invites require acceptance.</div>'+settingRow("blocked","block","Blocked accounts","Review or unblock")+settingRow("report-app","flag","Report a problem","Send a safety report")+'<div class="section-title">About</div><p class="muted">Relay Social · 0.6.0 alpha. Messages use server access controls and HTTPS, not end-to-end encryption. Flicks are hidden after viewing, but anyone can still screenshot or film their screen.</p>'+settingRow("logout","logout","Sign out","")+'</div></div>';}
+function settingsScreen(){return '<div class="screen full">'+header("Settings","",true)+'<div class="content"><div class="row" style="padding:16px 0">'+avatar(state.me,"l")+'<div class="grow"><h2 style="margin:0">'+esc(display(state.me))+'</h2><span class="muted">@'+esc(state.me.username)+'</span></div></div><div class="section-title">Account</div>'+settingRow("edit-profile","edit","Edit profile","Change your display name")+settingRow("avatar-editor","smile","Customize avatar","Your original Relay character")+settingRow("text-security","shield","Text security","Manage encryption devices")+'<div class="section-title">Notifications</div>'+settingRow("toggle-chat-notifications","bell","Chat notifications",window.RelayNative?.chatNotificationsEnabled?(window.RelayNative.chatNotificationsEnabled()?"On · Android notifications":"Off"):(webNotificationsEnabled()?(webPushRegistered?"On · background push":"On · while Relay is running"):"Off · tap to allow"))+'<div class="plus-card"><span class="plus-badge">'+icon("sparkle")+'</span><span class="grow"><b>Relay+</b><small>Every extra, free for everyone. No subscription.</small></span></div><div class="section-title">Make it yours</div>'+prefChoice("launch","home","or hold any dock icon")+prefChoice("accent","palette")+prefChoice("base","moon")+settingRow("chat-style","image","Default chat background",(WALLS.find(w=>w[0]===prefs.chatBg)||["","Your photo"])[1])+prefChoice("bubble","chat")+prefChoice("textSize","type")+settingRow("avatar-pet","paw","Pet buddy",PET_NAMES[C.normalizeAvatar(state.me.avatar).pet]||"No pet")+'<div class="section-title">Chats</div>'+(window.RelayNative?.typingNotificationsEnabled?prefRowHtml("toggle-typing-notifications","","bell","Typing notifications","Get a notification when a friend starts typing",window.RelayNative.typingNotificationsEnabled()):prefToggle("typingNotifications","bell","Typing notifications","Notify when a friend starts typing"))+prefToggle("typingList","chat","Typing in your chat list","See who’s typing without opening the chat")+prefToggle("receipts","check","Read receipts","Show Sent / Read under your messages")+prefToggle("sparks","bolt","Spark counts","Show ⚡ streak days next to friends")+prefToggle("bestEmoji","smile","Friend emojis","Show the emojis you pick for friends")+prefToggle("rings","clock","Moments on Chats","Show friends’ Moments above your chats")+prefToggle("compact","users","Compact chat list","Fit more chats on screen")+prefToggle("enterSend","send","Enter to send","Shift + Enter makes a new line")+'<div class="section-title">Camera</div>'+prefToggle("rearFirst","camera","Start on back camera","Open the camera facing away from you")+prefToggle("mirrorSave","flip","Mirror selfies","Save front camera shots the way you see them")+'<div class="section-title">Feel</div>'+prefToggle("haptics","sparkle","Haptics","Little taps when you press things")+prefToggle("motion","sparkle","Animations","Subtle motion between screens")+prefToggle("petMotion","paw","Pet animations","Let your pet bounce next to your avatar")+'<div class="section-title">Calls</div>'+(window.RelayNative?.ringerEnabled?settingRow("toggle-ringer","bell","Ring when Relay is closed",window.RelayNative.ringerEnabled()?"On · calls show up like phone calls":"Off · calls only ring inside the app"):'<div class="notice">'+icon("bell",true)+' On iPhone, keep Relay open to receive calls. A call keeps going if you briefly switch apps, but iOS may pause it.</div>')+'<div class="section-title">Privacy & safety</div><div class="notice">'+icon("lock",true)+' Private accounts are enforced by the server. Only accepted friends can start messages and calls. Group invites require acceptance.</div>'+settingRow("blocked","block","Blocked accounts","Review or unblock")+settingRow("report-app","flag","Report a problem","Send a safety report")+'<div class="section-title">About</div><p class="muted">Relay Social · 0.6.0 alpha. New ordinary texts use device encryption. Older texts and attachments use server access controls and HTTPS. No system is completely secure. Flicks are hidden after viewing, but anyone can still screenshot or film their screen.</p>'+settingRow("logout","logout","Sign out","")+'</div></div>';}
 const palettes={skin:["#ffe0c7","#f4d4b3","#e5b28b","#c68e6a","#a66847","#8d5a3b","#70452e","#4b3026"],hair:["#17151a","#332424","#5a3a22","#704434","#a45e39","#d7b884","#f1e3c3","#c0c0c8","#ff6a3d","#ff3d8b","#7c4dff","#3c8cff","#2fe07f"],eyeColor:["#2b222b","#5a3a22","#3c6cf0","#2f8f5f","#8a6a3a","#6b6f7a"],shirt:["#ff6a3d","#ff3d8b","#7c4dff","#3c8cff","#2fe07f","#ffc93c","#f4eee6","#32303d","#a68df2","#85cbb1"],background:["#ff8a65","#ff3d8b","#7c4dff","#3c8cff","#2f6f62","#ffc93c","#594674","#30293e","#a5573a","#2d3d6b"],petColor:["#ffb547","#ff8a65","#ff6a3d","#ff8fab","#c9a4ff","#7cc4ff","#5ee0a8","#8bd450","#e9e4dc","#8a6a52","#5b5b66","#2b2b30"],hatColor:["#ff6a3d","#ff3d8b","#7c4dff","#3c8cff","#2fe07f","#ffc93c","#f4eee6","#17151a"]};
 function avatarScreen(){
  const d=state.avatarDraft,O=C.AV_OPTIONS,sel=state.avatarSection;
@@ -692,8 +743,9 @@ function renderInner(){
  else{app.innerHTML=state.tab==="friends"?friendsScreen():state.tab==="moments"?momentsScreen():state.tab==="profile"?profileScreen():chatHome();hydrate();if(state.tab==="profile"&&state.myPhotos==null&&!state.loadingPhotos){state.loadingPhotos=true;loadMyPhotos().finally(()=>{state.loadingPhotos=false;});}}
 }
 function selectTab(tab){if(callsController.active)return;stopTyping();if(tab!==state.tab)hap("tick");cancelVoice();hideSheet();if(tab!=="camera")stopCamera();if(state.attachment)clearAttachment();state.quickTarget=null;state.view="";state.tab=tab;render();}
-function stopSession(){clearInterval(gemmaTimer);gemmaTimer=null;gemmaRows=[];gemmaRequest=null;gemmaRecent=false;gemmaSnapshot="";window.RelayNative?.clearGemmaResult?.();webPushRegistered=false;textDevice=null;textDeviceJob=null;textDeviceUser=null;textPolicy=null;pendingTrust=null;legacyHistory=false;replyDraft=null;messageReactions=[];pinnedMessage=null;sharedWall=null;wallSeq++;stopTyping();clearInterval(typingInterval);noticeIds.clear();noticeReady=false;typingNoticeSeen.clear();typingNoticeAt=0;state.myPhotos=null;state.person=null;cancelVoice();clearInterval(state.poll);stopCamera();clearAttachment();state.me=null;state.chat=null;state.view="";state.tab=launchTab();state.authStage="welcome";hideSheet();if(callsController.active)void callsController.leave(false);}
-async function boot(){if(api.restore()){try{await api.user();await loadHome(true);render();poll();void handleNativeCall();void handleNativeChat();return;}catch(e){if(!String(e.message).includes("connect"))api.clear();else toast(e.message);}}authScreen();}
+function stopSession(){clearInterval(chatPoll);homeJob=null;chatLoadJob=null;chatLoadCid=null;chatRawSignature="";chatAuxAt=0;textDirectoryCache.clear();textDirectoryInflight.clear();pendingTextRows.clear();clearInterval(gemmaTimer);gemmaTimer=null;gemmaRows=[];gemmaRequest=null;gemmaRecent=false;gemmaSnapshot="";window.RelayNative?.clearGemmaResult?.();webPushRegistered=false;textDevice=null;textDeviceJob=null;textDeviceUser=null;textPolicy=null;pendingTrust=null;legacyHistory=false;replyDraft=null;messageReactions=[];pinnedMessage=null;sharedWall=null;wallSeq++;stopTyping();clearInterval(typingInterval);noticeIds.clear();noticeReady=false;typingNoticeSeen.clear();typingNoticeAt=0;state.myPhotos=null;state.person=null;cancelVoice();clearInterval(state.poll);stopCamera();clearAttachment();state.me=null;state.chat=null;state.profiles.clear();state.friendships=[];state.blocks=[];state.conversations=[];state.members=[];state.posts=[];state.reactions=[];state.calls=[];state.callMembers=[];state.opens=[];state.views=[];state.latest.clear();state.unread.clear();state.unopened.clear();state.sparks.clear();state.messages=[];state.lastHomeKey="";state.view="";state.tab=launchTab();state.authStage="welcome";hideSheet();if(callsController.active)void callsController.leave(false);}
+function startupShell(error=""){app.innerHTML='<div class="screen home"><header class="topbar"><h1>Chats</h1></header><div class="content">'+(error?'<div class="empty"><b>Could not load chats</b><p>'+esc(error)+'</p><button class="btn" data-action="retry-startup">Retry</button><button class="text-action" data-action="startup-signout">Sign out</button></div>':'<div class="startup-loading" role="status"><span class="camera-spinner"></span><span>Loading chats…</span></div>')+'</div></div>';}
+async function boot(){if(api.restore()||api.session){bootLoading=true;startupShell();try{await loadHome(true);if(!state.me)throw Error("Sign in again.");if(!state.view)render();poll();void handleNativeCall();void handleNativeChat();return;}catch(e){bootLoading=false;if(state.me){poll();toast(e.message);return;}if(!api.session||/not a registered|expired|invalid refresh|sign in again/i.test(e.message)){api.clear();authScreen();return;}startupShell(e.message);return;}}authScreen();}
 function back(){stopTyping();cancelVoice();if(viewer){closeViewer();syncNativeBack();return true;}if(state.modal){hideSheet();return true;}if(state.view==="call"){if(confirm("Leave this call?"))void callsController.leave();return true;}if(state.view==="avatar"){state.view=state.avatarReturn||"";state.avatarReturn=null;render();return true;}if(state.view==="update"){if(state.updateStage==="ready"||state.updateStage==="permission"||state.updateStage==="error")state.updateDismissed=true;state.view=state.updateReturn?.view||"";state.chat=state.updateReturn?.chat||state.chat;state.updateReturn=null;render();return true;}if(state.view==="person"){state.view=state.personReturn?.view||"";state.chat=state.personReturn?.chat||state.chat;state.personReturn=null;state.person=null;render();return true;}if(state.view==="share"){clearAttachment();state.view="";state.tab="camera";render();return true;}if(!state.me&&state.authStage==="form"){state.authStage="welcome";authScreen();return true;}if(state.view){state.view="";state.chat=null;render();return true;}if(state.tab!=="chats"){selectTab("chats");return true;}return false;}
 window.RelayBack=back;
 async function handleNativeChat(){
@@ -791,20 +843,19 @@ async function refreshAndRender(){await loadHome(true);render();}
 document.addEventListener("change",e=>{if(e.target.matches("[data-share]")){if(e.target.checked)state.shareTargets.add(e.target.dataset.share);else state.shareTargets.delete(e.target.dataset.share);}if(e.target.id==="share-moment")state.shareMoment=e.target.checked;if(e.target.matches("[data-share],#share-moment"))hap("tick");if(state.view==="share"&&(e.target.matches("[data-share]")||e.target.id==="share-moment")){const sc=app.querySelector(".share-sheet")?.scrollTop||0;render();const sh=app.querySelector(".share-sheet");if(sh)sh.scrollTop=sc;}});
 document.addEventListener("submit",e=>{
  const form=e.target;if(!["auth-form","friend-search","new-chat-form","message-form","post-form","comment-form","edit-profile-form","report-form","search-chat-form","nick-form","rename-group-form","gemma-form"].includes(form.id))return;
- e.preventDefault();const data=new FormData(form),submit=form.querySelector('[type="submit"]');busy(submit,async()=>{
+ e.preventDefault();const data=new FormData(form),submit=form.querySelector('[type="submit"]');if(form.id==="message-form"){const text=String(data.get("message")||"").trim();if(text&&!legacyHistory){hap("tap");stopTyping();queueText(text);}return;}busy(submit,async()=>{
   if(form.id==="auth-form"){
    const username=String(data.get("username")).toLowerCase().trim(),password=String(data.get("password"));
    if(!C.validName(username))throw new Error("Username: 3–24 letters, numbers or underscores.");
    if(state.authMode==="register"){await api.register({username,password,display_name:String(data.get("display_name")).trim(),age_confirmed:data.get("age")!==null});}
    else await api.login(username,password);
-   try{await loadHome(true);render();poll();void handleNativeCall();void handleNativeChat();}catch(e){api.clear();throw e;}
+   try{await loadHome(true);if(!state.view)render();poll();void handleNativeCall();void handleNativeChat();}catch(e){if(!state.me)api.clear();else poll();throw e;}
   }
   else if(form.id==="gemma-form"){const q=String(data.get("question")||"").trim();if(!q||gemmaRequest||gemmaState.busy)return;const id=crypto.randomUUID();if(!window.RelayNative?.askGemma?.(id,q))throw new Error("Gemma is not ready. Try again.");gemmaRequest=id;gemmaRows.push({mine:true,text:q});gemmaRecent=true;gemmaState=getGemmaStatus();render();}
   else if(form.id==="friend-search"){await peopleSearch(String(data.get("username")),true);}
   else if(form.id==="new-chat-form"){const ids=data.getAll("friend");if(!ids.length)throw new Error("Choose at least one friend.");const id=await api.rpc("create_chat",{p_users:ids,p_name:String(data.get("name"))});hideSheet();await loadHome();await openChat(id);}
   else if(form.id==="nick-form"){const cid=String(data.get("cid"));setChatPref(cid,"nick",String(data.get("nick")||"").trim());hap("confirm");hideSheet();refreshChatHead();if(!state.view)render();toast("Nickname saved");}
   else if(form.id==="rename-group-form"){const c=state.chat;await api.rpc("rename_relay_group",{p_conversation:c.id,p_name:String(data.get("name")).trim()});await loadHome(true);state.chat=state.conversations.find(x=>x.id===c.id)||c;hideSheet();refreshChatHead();}
-  else if(form.id==="message-form"){if(legacyHistory)return;const text=String(data.get("message")).trim();if(!text)return;hap("tap");stopTyping();await sendMessage(text);if($("message-input"))$("message-input").value="";}
   else if(form.id==="post-form"){await postMedia(String(data.get("body")),String(data.get("kind")),state.attachment);clearAttachment();hideSheet();state.view="";state.tab="moments";await refreshAndRender();}
   else if(form.id==="comment-form"){await api.insert("comments",{post_id:state.activePost.id,author_id:uid(),body:String(data.get("body")).trim()});await openPost(state.activePost.id);}
   else if(form.id==="edit-profile-form"){const bio=String(data.get("bio")||"").trim();try{await api.patch("profiles",{id:"eq."+uid()},{display_name:String(data.get("display_name")).trim(),bio});}catch(e){if(!/bio/i.test(String(e.message)))throw e;await api.patch("profiles",{id:"eq."+uid()},{display_name:String(data.get("display_name")).trim()});toast("Bios need the latest database update (migration 0008).");}hideSheet();await refreshAndRender();}
@@ -816,6 +867,7 @@ document.addEventListener("click",e=>{
  const b=e.target.closest("[data-action]");if(!b)return;const a=b.dataset.action,id=b.dataset.id;
  if(["open-chat","open-flick","view-moment","quick-camera","new-chat","filter","moment-filter","start-voice","start-video","join-call","toggle-ringer","friend-profile","chat-search"].includes(a))hap(a==="open-flick"||a==="view-moment"?"tap":"tick");
  if(a==="send-share"||a==="accept-friend"||a==="request-friend")hap("confirm");if(a==="leave-call"||a==="decline-call")hap("long");
+ if(a==="retry-startup"){void boot();return;}if(a==="startup-signout"){api.clear();stopSession();authScreen();return;}if(a==="retry-message"){const m=pendingTextRows.get(id);if(m?.localStatus==="failed")void deliverQueuedText(m);return;}
  if(a==="gemma-open"){openGemma();return;}
  if(a==="gemma-hide"){gemmaRecent=false;hideSheet();if(state.view==="gemma")state.view="";render();return;}
  if(a==="gemma-terms"||a==="gemma-policy"){window.RelayNative?.openGemmaTerms?.(a==="gemma-policy");return;}
@@ -838,10 +890,10 @@ document.addEventListener("click",e=>{
  if(a==="blocked"){sheet("Blocked accounts",state.blocks.map(x=>'<div class="user-row"><div class="grow"><b>@'+esc(x.blocked_username)+'</b></div><button class="btn secondary inline" data-action="unblock" data-id="'+x.blocked+'">Unblock</button></div>').join("")||'<div class="muted">No blocked accounts.</div>',"blocks");return;}
  if(a==="rename-group"){const c=state.chat;if(c?.kind!=="group"||c.owner!==uid())return;sheet("Rename group",'<form id="rename-group-form"><label class="field"><input name="name" maxlength="64" value="'+esc(c.name)+'" required></label><button class="btn full" type="submit">Save name</button></form>');return;}
  if(a==="chat-options"){const c=state.chat,other=state.members.find(m=>m.conversation_id===c.id&&m.user_id!==uid());sheet(titleFor(c),c.kind==="group"?((c.owner===uid()?'<button class="settings-row" data-action="rename-group">'+icon("edit")+' Rename group</button>':"")+'<p class="muted">Group members</p>')+state.members.filter(m=>m.conversation_id===c.id).map(m=>'<div class="user-row">'+avatar(profile(m.user_id))+'<span class="grow">'+esc(display(profile(m.user_id)))+'</span><span class="muted">'+esc(m.user_id===c.owner?"Owner":m.status==="accepted"?"Member":m.status)+'</span></div>').join("")+'<button class="btn secondary full" data-action="pin-group" data-id="'+c.id+'" style="margin-top:12px">'+(pinnedGroup()===c.id?"Unpin group":"Pin group")+'</button><button class="btn danger full" data-action="leave-group" data-id="'+c.id+'" style="margin-top:14px">Leave group</button>': '<button class="settings-row" data-action="friend-profile" data-id="'+esc(other?.user_id)+'">'+icon("user")+' View friend</button>',"chat-options");return;}
- if(a==="legacy-history"){legacyHistory=!legacyHistory;stopTyping();render();return;}
+ if(a==="legacy-history"){hideSheet();legacyHistory=!legacyHistory;stopTyping();render();return;}
  if(a==="text-security"){busy(b,securitySheet);return;}
  if(a==="revoke-text-device"){busy(b,async()=>{await api.rpc("revoke_text_device",{p_id:id});await securitySheet();toast("Device removed from future encrypted texts");});return;}
- if(a==="retry-text"){busy(b,async()=>{securityError="";await refreshTextSetup();await loadChat(true);});return;}
+ if(a==="retry-text"){busy(b,async()=>{textDirectoryCache.delete(state.chat?.id);securityError="";await refreshTextSetup();await loadChat(true);});return;}
  if(a==="review-text-device"){const p=pendingTrust;if(!p||p.owner!==uid()||p.cid!==state.chat?.id)return;sheet("New encryption device",'<p>One or more participants registered a new device: '+esc((p.names||[]).join(", "))+'. Confirm with them before trusting it. No keys or codes to enter.</p><button class="btn full" data-action="approve-device-change">Trust new device</button>',"trust-device");return;}
  if(a==="approve-device-change"){const p=pendingTrust;if(!p||p.owner!==uid()||p.cid!==state.chat?.id)return;busy(b,async()=>{await textDirectory(p.cid,{approve:p.fingerprint});pendingTrust=null;hideSheet();await loadChat(true);toast("New devices trusted. Chat refreshed.");});return;}
  if(a==="jump-msg"){jumpMessage(id);return;}

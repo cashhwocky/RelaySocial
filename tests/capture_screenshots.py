@@ -255,9 +255,14 @@ with sync_playwright() as p:
       const d=window.fixturePeer;return {id:d.id,user_id:d.user_id,public_key:d.public_key,label:'Fixture peer',revoked_at:null}}""",uid(2))
     devices[peer['id']]=peer
     page.locator('.hot2.flick').first.click()
-    page.wait_for_selector('.text-security-bar')
+    page.wait_for_selector('#message-input')
+    assert page.locator('.text-security-bar').count()==0
     page.locator('#message-input').fill('fixture encrypted hello')
-    page.locator('#message-form button[type=submit]').click()
+    with page.expect_response(lambda res: res.request.method=='POST' and '/rest/v1/messages' in res.url, timeout=20000) as sent_response:
+        page.locator('#message-form button[type=submit]').click()
+        expect(page.locator("#message-list")).to_contain_text("fixture encrypted hello",timeout=2000)
+        expect(page.locator('#message-input')).to_have_value('')
+    assert sent_response.value.ok
     expect(page.locator("#message-list")).to_contain_text("fixture encrypted hello",timeout=20000)
     sent=next(m for m in reversed(messages) if m.get('e2ee'))
     assert sent['body']=='Encrypted message' and 'fixture encrypted hello' not in json.dumps(sent)
