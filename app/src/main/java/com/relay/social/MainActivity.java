@@ -35,6 +35,8 @@ public final class MainActivity extends Activity {
     private static final String APP_HOST="appassets.androidplatform.net";
     private static final String APP_URL="https://"+APP_HOST+"/assets/index.html";
     private static final int MEDIA_PERMISSIONS=42, FILE_PICKER=43, NOTIFY_PERMISSION=44;
+    static volatile boolean isVisible=false;
+    private volatile String pendingChat="";
     private volatile String pendingCall="";
     private boolean pageReady;
     private int safeTop,safeBottom;
@@ -152,9 +154,15 @@ public final class MainActivity extends Activity {
         web.loadUrl(APP_URL);
     }
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);handleCallIntent(intent);}
-    @Override protected void onResume(){super.onResume();askNextCallPermission();RingService.ensure(this);if(pageReady)Updater.check(this,false,this::runJs);if(Updater.awaitingPermission){Updater.awaitingPermission=false;runJs("window.RelayUpdatePermission&&window.RelayUpdatePermission("+Updater.canInstall(this)+")");}}
+    @Override protected void onResume(){super.onResume();isVisible=true;askNextCallPermission();RingService.ensure(this);if(pageReady)Updater.check(this,false,this::runJs);if(Updater.awaitingPermission){Updater.awaitingPermission=false;runJs("window.RelayUpdatePermission&&window.RelayUpdatePermission("+Updater.canInstall(this)+")");}}
+    @Override protected void onPause(){isVisible=false;super.onPause();}
     private void handleCallIntent(Intent i){
         if(i==null)return;
+        String chatId=i.getStringExtra("relay_chat_id");
+        if(chatId!=null&&chatId.matches("^[0-9a-fA-F-]{36}$")){
+            i.removeExtra("relay_chat_id");pendingChat=chatId;
+            if(pageReady)runJs("window.RelayOpenChat&&window.RelayOpenChat()");
+        }
         if(i.getBooleanExtra("relay_open_update",false)){i.removeExtra("relay_open_update");pendingUpdateOpen=true;if(pageReady)openUpdateScreen();}
         String action=i.getStringExtra("relay_call_action"),id=i.getStringExtra("relay_call_id");
         if(action==null||id==null||!id.matches("^[0-9a-fA-F-]{36}$"))return;
@@ -175,7 +183,7 @@ public final class MainActivity extends Activity {
                 if(!st.getBoolean("asked_notify",false)){st.edit().putBoolean("asked_notify",true).apply();requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTIFY_PERMISSION);}
                 return;
             }
-            if(Build.VERSION.SDK_INT>=34&&!getSystemService(NotificationManager.class).canUseFullScreenIntent()&&!st.getBoolean("asked_fsi",false)){
+            if(RingService.ringerEnabled(this)&&Build.VERSION.SDK_INT>=34&&!getSystemService(NotificationManager.class).canUseFullScreenIntent()&&!st.getBoolean("asked_fsi",false)){
                 st.edit().putBoolean("asked_fsi",true).apply();
                 startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,Uri.parse("package:"+getPackageName())));return;
             }
@@ -233,10 +241,21 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void setSpeaker(boolean on){CallService.setSpeaker(MainActivity.this,on);}
         @JavascriptInterface public String takePendingCall(){String p=pendingCall;pendingCall="";return p;}
         @JavascriptInterface public void dismissRinging(String id){RingService.send(MainActivity.this,RingService.ACTION_DISMISS,id);}
-        @JavascriptInterface public boolean ringerEnabled(){return RingService.enabled(MainActivity.this);}
+        @JavascriptInterface public String takePendingChat(){String p=pendingChat;pendingChat="";return p;}
+        @JavascriptInterface public boolean chatNotificationsEnabled(){return RingService.chatEnabled(MainActivity.this);}
+        @JavascriptInterface public void setChatNotifications(boolean on){
+            SessionStore.settings(MainActivity.this).edit().putBoolean("chat_notifications",on).apply();
+            runOnUiThread(()->{
+                if(on&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTIFY_PERMISSION);
+                if(RingService.enabled(MainActivity.this))RingService.ensure(MainActivity.this);
+                else RingService.send(MainActivity.this,RingService.ACTION_STOP,null);
+            });
+        }
+        @JavascriptInterface public boolean ringerEnabled(){return RingService.ringerEnabled(MainActivity.this);}
         @JavascriptInterface public void setRinger(boolean on){
             SessionStore.settings(MainActivity.this).edit().putBoolean("ring_in_background",on).apply();
-            if(on)runOnUiThread(()->{askNextCallPermission();RingService.ensure(MainActivity.this);});else RingService.send(MainActivity.this,RingService.ACTION_STOP,null);
+            if(RingService.enabled(MainActivity.this))runOnUiThread(()->{askNextCallPermission();RingService.ensure(MainActivity.this);});else RingService.send(MainActivity.this,RingService.ACTION_STOP,null);
         }
     }
 }

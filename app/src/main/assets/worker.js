@@ -12,3 +12,8 @@ self.addEventListener("fetch",event=>{
   return response;
  }).catch(async()=>await caches.match(event.request)||(event.request.mode==="navigate"?await caches.match("./index.html"):null)||Response.error()));
 });
+
+self.addEventListener("notificationclick",event=>{
+ event.notification.close();
+ event.waitUntil((async()=>{const list=await self.clients.matchAll({type:"window",includeUncontrolled:true});if(list.length)await list[0].focus();else await self.clients.openWindow("./");})());
+});

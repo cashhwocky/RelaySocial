@@ -317,3 +317,16 @@ button:active{transform:scale(.97)}
 .perm-card{padding:14px 16px;border-radius:20px;background:#ffffff12;border:1px solid var(--line);margin-bottom:6px}.perm-card b{font-size:16px}.perm-card p{margin:6px 0 0;color:#ffffffc0;line-height:1.4}.perm-card.err{border-color:#ff4d5e66;background:#ff4d5e14}
 .up-progress{height:12px;border-radius:6px;background:#ffffff1f;overflow:hidden}.up-progress i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--yellow),var(--accent),var(--pink));transition:width .25s ease-out}
 .up-status{text-align:center;font-weight:700;margin:12px 0 4px;color:#ffffffd0}
+
+/* Chat presence and read marks; preserve Claude's visual system. */
+.ring-item.own-moment>span:last-child{max-width:76px;white-space:normal;overflow:visible;text-overflow:clip;line-height:1.15;text-align:center;min-height:28px}
+.rings{align-items:flex-start}
+.read-receipt{display:inline-block;margin-left:8px;font-size:11px;font-weight:600;letter-spacing:.01em;color:var(--muted)}
+.read-receipt.seen{color:#fbbd79}
+.typing-status{display:flex;align-items:center;gap:9px;font-size:12px;color:#e4cfe9;padding:3px 18px 5px;min-height:24px}
+.typing-status[hidden]{display:none}
+.typing-dots{display:flex;gap:3px;padding:6px 8px;background:#ffffff14;border-radius:12px}
+.typing-dots i{width:5px;height:5px;border-radius:50%;background:#ffb547;animation:relay-type .95s infinite ease-in-out}
+.typing-dots i:nth-child(2){animation-delay:.12s}.typing-dots i:nth-child(3){animation-delay:.24s}
+@keyframes relay-type{0%,60%,100%{transform:translateY(0);opacity:.6}30%{transform:translateY(-3px);opacity:1}}
+@media(prefers-reduced-motion:reduce){.typing-dots i{animation:none}}

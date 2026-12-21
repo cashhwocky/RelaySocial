@@ -38,18 +38,23 @@ import org.json.JSONObject;
  */
 public final class RingService extends Service {
     static final String CHANNEL_IDLE = "relay_call_listener", CHANNEL_RING = "relay_incoming_calls_v1";
+    static final String CHANNEL_CHAT = "relay_chats_v1";
+    static final int ID_CHAT = 7203;
     static final int ID_IDLE = 7201, ID_RING = 7202;
     static final String ACTION_DECLINE = "com.relay.social.RING_DECLINE", ACTION_DISMISS = "com.relay.social.RING_DISMISS", ACTION_STOP = "com.relay.social.RING_STOP";
     private static final long FAST = 4000, SLOW = 20000, RING_FOR = 45000;
     private HandlerThread thread;
     private Handler worker;
     private final Set<String> handled = new HashSet<>();
+    private final Set<String> postedChats = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private String ringingId;
     private long ringStarted;
     private Ringtone ringtone;
     private Vibrator vibrator;
 
-    static boolean enabled(Context c) { return SessionStore.settings(c).getBoolean("ring_in_background", true); }
+    static boolean ringerEnabled(Context c) { return SessionStore.settings(c).getBoolean("ring_in_background", true); }
+    static boolean chatEnabled(Context c) { return SessionStore.settings(c).getBoolean("chat_notifications", true); }
+    static boolean enabled(Context c) { return ringerEnabled(c) || chatEnabled(c); }
 
     static void ensure(Context c) {
         if (!enabled(c) || SessionStore.userId(c) == null) return;
@@ -75,7 +80,7 @@ public final class RingService extends Service {
         String action = intent == null ? null : intent.getAction();
         String id = intent == null ? null : intent.getStringExtra("id");
         goForeground();
-        if (ACTION_STOP.equals(action)) { stopRinging(); stopSelf(); return START_NOT_STICKY; }
+        if (ACTION_STOP.equals(action)) { clearChatNotices(); stopRinging(); stopSelf(); return START_NOT_STICKY; }
         if (ACTION_DISMISS.equals(action)) { if (id != null) handled.add(id); if (id == null || id.equals(ringingId)) stopRinging(); return START_STICKY; }
         if (ACTION_DECLINE.equals(action) && id != null) {
             handled.add(id);
@@ -95,8 +100,8 @@ public final class RingService extends Service {
         PendingIntent open = PendingIntent.getActivity(this, 10, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(this, CHANNEL_IDLE)
                 .setSmallIcon(R.drawable.ic_relay_monochrome)
-                .setContentTitle("Relay can ring you")
-                .setContentText("Incoming calls will ring even when Relay is closed")
+                .setContentTitle("Relay notifications")
+                .setContentText("Listening for enabled chat and call alerts")
                 .setContentIntent(open)
                 .setOngoing(true)
                 .setShowWhen(false)
@@ -109,7 +114,7 @@ public final class RingService extends Service {
 
     private void channels() {
         NotificationManager nm = getSystemService(NotificationManager.class);
-        NotificationChannel idle = new NotificationChannel(CHANNEL_IDLE, "Call listener", NotificationManager.IMPORTANCE_MIN);
+        NotificationChannel idle = new NotificationChannel(CHANNEL_IDLE, "Relay background listener", NotificationManager.IMPORTANCE_MIN);
         idle.setDescription("Keeps Relay able to ring for calls. You can hide this notification.");
         idle.setShowBadge(false);
         nm.createNotificationChannel(idle);
@@ -118,6 +123,11 @@ public final class RingService extends Service {
         ring.enableVibration(false);
         ring.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         nm.createNotificationChannel(ring);
+        NotificationChannel chat = new NotificationChannel(CHANNEL_CHAT, "Chat messages", NotificationManager.IMPORTANCE_HIGH);
+        chat.setDescription("New text, Flick and media notifications from your private chats");
+        chat.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+        chat.enableVibration(true);
+        nm.createNotificationChannel(chat);
     }
 
     private static String iso(long ms) {
@@ -134,6 +144,9 @@ public final class RingService extends Service {
             String me = SessionStore.userId(this);
             if (me == null || !enabled(this)) { stopRinging(); stopSelf(); return; }
             Updater.notifyIfNew(this);
+            if (chatEnabled(this)) checkChats(me);
+            else clearChatNotices();
+            if (!ringerEnabled(this)) { stopRinging(); return; }
             SessionStore.Response r = SessionStore.api(this, "GET", "/rest/v1/calls?select=id,conversation_id,creator,mode,created_at&ended_at=is.null&creator=neq." + q(me)
                     + "&created_at=gte." + q(iso(System.currentTimeMillis() - 60000)) + "&order=created_at.desc&limit=5", null);
             if (r == null) { stopRinging(); stopSelf(); return; }
@@ -162,6 +175,60 @@ public final class RingService extends Service {
         } finally {
             if (worker != null && thread.isAlive()) { worker.removeCallbacksAndMessages(null); worker.postDelayed(this::check, next); }
         }
+    }
+
+    private void clearChatNotices() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        for (String id : postedChats) nm.cancel("relay-chat-" + id, ID_CHAT);
+        postedChats.clear();
+    }
+
+    /** Poll summaries with the signed-in session; don't store or show private message content. */
+    private void checkChats(String me) {
+        try {
+            SessionStore.Response r = SessionStore.api(this, "POST", "/rest/v1/rpc/chat_notices", "{}");
+            if (r == null || r.code >= 300 || !me.equals(SessionStore.userId(this))) return;
+            JSONArray rows = new JSONArray(r.body);
+            android.content.SharedPreferences st = SessionStore.settings(this);
+            android.content.SharedPreferences.Editor edit = st.edit();
+            boolean initialized = st.getBoolean("chat_notice_initialized_" + me, false);
+            Set<String> live = new HashSet<>();
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            for (int j = 0; j < rows.length(); j++) {
+                JSONObject row = rows.getJSONObject(j);
+                String cid = row.optString("conversation_id"), mid = row.optString("message_id");
+                if (!cid.matches("[0-9a-fA-F-]{36}") || !mid.matches("[0-9a-fA-F-]{36}")) continue;
+                live.add(cid);
+                String key = "chat_notice_" + me + "_" + cid;
+                String previous = st.getString(key, "");
+                edit.putString(key, mid);
+                // Do not alert about old backlog on first enable or when the chat app is visible.
+                if (!initialized || mid.equals(previous) || MainActivity.isVisible) continue;
+                if (!me.equals(SessionStore.userId(this))) return;
+                Intent open = new Intent(this, MainActivity.class)
+                        .setAction("com.relay.social.OPEN_CHAT." + cid)
+                        .putExtra("relay_chat_id", cid)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                PendingIntent pi = PendingIntent.getActivity(this, cid.hashCode(), open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                int count = Math.max(1, row.optInt("unread_count", 1));
+                String title = row.optString("title", "Relay friend");
+                Notification publicNotice = new Notification.Builder(this, CHANNEL_CHAT)
+                        .setSmallIcon(R.drawable.ic_relay_monochrome).setContentTitle("Relay Social")
+                        .setContentText("New chat").setVisibility(Notification.VISIBILITY_PUBLIC).build();
+                Notification n = new Notification.Builder(this, CHANNEL_CHAT)
+                        .setSmallIcon(R.drawable.ic_relay_monochrome).setContentTitle(title)
+                        .setContentText(count == 1 ? "New chat message" : count + " unread messages")
+                        .setContentIntent(pi).setAutoCancel(true).setCategory(Notification.CATEGORY_MESSAGE)
+                        .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNotice)
+                        .setNumber(count).build();
+                nm.notify("relay-chat-" + cid, ID_CHAT, n);
+                postedChats.add(cid);
+            }
+            for (String id : new HashSet<>(postedChats)) if (!live.contains(id) || MainActivity.isVisible) {
+                nm.cancel("relay-chat-" + id, ID_CHAT); postedChats.remove(id);
+            }
+            edit.putBoolean("chat_notice_initialized_" + me, true).apply();
+        } catch (Exception ignored) {}
     }
 
     private String title(JSONObject call) {
@@ -253,6 +320,7 @@ public final class RingService extends Service {
     }
 
     @Override public void onDestroy() {
+        clearChatNotices();
         stopRinging();
         if (thread != null) thread.quitSafely();
         worker = null;
