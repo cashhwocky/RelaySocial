@@ -482,3 +482,24 @@ html[data-base=graphite] .sheet{background:#232327}
 .screen.chat-screen .chat-head2,.screen.chat-screen .composer2,.screen.chat-screen .typing-status{flex-shrink:0}
 body:has(.screen.chat-screen){overflow:hidden}
 .wall-share-note{margin:0 0 10px;line-height:1.45}
+
+.text-security-bar{display:flex;flex:none;align-items:center;gap:7px;padding:5px 12px;color:var(--muted);font-size:11px;background:#151519a6}
+.text-security-bar span{flex:1}.text-security-bar button{color:var(--accent);background:none;border:none;padding:6px 4px;font-size:11px}
+.composer2[hidden]{display:none!important}
+.security-device{padding:10px 0}.security-device small{display:block;color:var(--muted)}
+.reply-strip{display:flex;align-items:center;gap:8px;padding:7px 12px;margin:3px 12px;background:var(--surface);border-radius:14px;flex:none}
+.reply-strip b,.reply-strip small{display:block;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.reply-strip small{color:var(--muted);font-size:12px}.reply-strip button.grow{min-width:0;background:none;color:inherit;text-align:left}
+.msg-quote{display:block;background:#0002;color:inherit;text-align:left;max-width:100%;padding:6px;margin-bottom:5px;border-left:2px solid currentColor;border-radius:5px}.msg-quote b,.msg-quote small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;max-width:180px}
+.msg-reactions{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}.react-pill{padding:3px 6px;font-size:12px;background:#0003;color:inherit;border:1px solid transparent;border-radius:99px}.react-pill.mine{border-color:currentColor}
+.msg-highlight .bubble{animation:relay-msg-focus 1.1s ease}
+@keyframes relay-msg-focus{50%{box-shadow:0 0 0 3px var(--accent)}}
+html:not(.reduce-motion) .sheet{animation:relay-slide-up .24s cubic-bezier(.2,.72,.22,1)}
+html:not(.reduce-motion) .chat-head2{animation:relay-appear .18s ease-out}
+@keyframes relay-appear{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+@keyframes relay-slide-up{from{transform:translateY(22px);opacity:.5}to{transform:none;opacity:1}}
+@media(prefers-reduced-motion:reduce){.sheet,.chat-head2,.msg-highlight .bubble{animation:none!important}}
+
+/* Preserve the full camera field of view; loading is neutral black, not decorative artwork. */
+.cam2 .camera-preview{background:#000!important}
+.cam2 .camera-preview video{object-fit:contain!important;background:#000}
+.cam2 .camera-msg{background:#000;color:#aaa}

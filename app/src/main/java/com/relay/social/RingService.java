@@ -133,7 +133,7 @@ public final class RingService extends Service {
         chat.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         chat.enableVibration(true);
         nm.createNotificationChannel(chat);
-        NotificationChannel typing = new NotificationChannel(CHANNEL_TYPING, "Friend is typing", NotificationManager.IMPORTANCE_DEFAULT);
+        NotificationChannel typing = new NotificationChannel(CHANNEL_TYPING, "Friend is typing", NotificationManager.IMPORTANCE_HIGH);
         typing.setDescription("A quick heads-up when a friend starts typing to you");
         typing.setSound(null, null);
         typing.enableVibration(true);
@@ -218,7 +218,7 @@ public final class RingService extends Service {
     /** Typing presence lives ~7 seconds server-side; show a short-lived notice per chat while it's live. */
     private void checkTyping(String me) {
         try {
-            SessionStore.Response r = SessionStore.api(this, "GET", "/rest/v1/chat_typing?select=conversation_id,user_id&user_id=neq." + q(me) + "&limit=20", null);
+            SessionStore.Response r = SessionStore.api(this, "GET", "/rest/v1/chat_typing_alerts?select=conversation_id,user_id,started_at&user_id=neq." + q(me) + "&limit=20", null);
             if (r == null || r.code >= 300 || !me.equals(SessionStore.userId(this))) return;
             JSONArray rows = new JSONArray(r.body);
             NotificationManager nm = getSystemService(NotificationManager.class);

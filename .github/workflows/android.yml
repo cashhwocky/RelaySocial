@@ -29,6 +29,8 @@ jobs:
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
       - name: Validate client JavaScript
         run: node --check app/src/main/assets/core.js && node --check app/src/main/assets/app.js && node --check app/src/main/assets/calls.js && node --check app/src/main/assets/worker.js && node --test tests/*.test.cjs
+      - name: Verify RFC 9180 text encryption and reproducible bundle
+        run: cd security && npm ci --no-audit --no-fund && npm test && npm run build && git diff --exit-code ../app/src/main/assets/core.js
       - name: Load release signing key
         env:
           RELAY_KEYSTORE_BASE64: ${{ secrets.RELAY_KEYSTORE_BASE64 }}

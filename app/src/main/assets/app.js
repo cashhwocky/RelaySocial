@@ -10,12 +10,12 @@ const btn=(action,label,i,cls="",val="")=>'<button type="button" class="iconbtn 
 const uid=()=>api.session?.user?.id;
 const relayMark=()=>'<span class="relay-mark" aria-hidden="true"></span>';
 if(window.RelayNative)document.documentElement.classList.add("native-relay");else if("serviceWorker" in navigator&&location.hostname!=="relay-screenshot.test")navigator.serviceWorker.register("worker.js").catch(()=>{});
-const PREF_DEFAULTS={launch:"chats",haptics:true,motion:true,accent:"ember",base:"amoled",bubble:"round",compact:false,sparks:true,rings:true,textSize:"normal",receipts:true,typingList:true,enterSend:false,rearFirst:false,mirrorSave:true,petMotion:true,chatBg:"none",bestEmoji:true};
+const PREF_DEFAULTS={launch:"chats",haptics:true,motion:true,accent:"ember",base:"amoled",bubble:"round",compact:false,sparks:true,rings:true,textSize:"normal",receipts:true,typingList:true,typingNotifications:true,enterSend:false,rearFirst:false,mirrorSave:true,petMotion:true,chatBg:"none",bestEmoji:true};
 const LAUNCH_TABS=[["chats","chat","Chats"],["moments","clock","Moments"],["camera","camera","Camera"],["friends","users","Friends"],["profile","user","You"]];
 let prefs=(()=>{try{return Object.assign({},PREF_DEFAULTS,JSON.parse(localStorage.getItem("relay-prefs")||"{}"));}catch{return {...PREF_DEFAULTS};}})();
 function launchTab(){return LAUNCH_TABS.some(t=>t[0]===prefs.launch)?prefs.launch:"chats";}
 function applyPrefs(){const r=document.documentElement;r.dataset.accent=prefs.accent;r.dataset.base=prefs.base;r.dataset.bubble=prefs.bubble;r.classList.toggle("compact",!!prefs.compact);r.classList.toggle("reduce-motion",!prefs.motion);r.classList.toggle("large-text",prefs.textSize==="large");r.classList.toggle("no-sparks",!prefs.sparks);r.classList.toggle("still-pets",!prefs.petMotion);}
-function setPref(k,v){prefs[k]=v;try{localStorage.setItem("relay-prefs",JSON.stringify(prefs));}catch{}applyPrefs();}
+function setPref(k,v){prefs[k]=v;try{localStorage.setItem("relay-prefs",JSON.stringify(prefs));}catch{}applyPrefs();if(k==="typingNotifications"&&webNotificationsEnabled())void registerWebPush(false).catch(()=>{});}
 applyPrefs();
 function chatPref(cid){if(!cid)return {};try{return JSON.parse(localStorage.getItem("relay-chat-"+cid)||"{}");}catch{return {};}}
 function setChatPref(cid,k,v){const o=chatPref(cid);if(v===""||v==null)delete o[k];else o[k]=v;try{localStorage.setItem("relay-chat-"+cid,JSON.stringify(o));}catch{toast("Couldn't save on this device.");}}
@@ -171,13 +171,75 @@ function wireGlassNav(){return;
  navEl.addEventListener("click",e=>{if(suppressClick){e.preventDefault();e.stopPropagation();suppressClick=false;}},true);
 }
 
-function sheet(title,body,kind){state.modal=kind||"sheet";overlay.innerHTML='<div class="overlay-bg"><section class="sheet" role="dialog" aria-label="'+esc(title)+'"><div class="sheet-handle"></div><div class="row"><h2 class="grow">'+esc(title)+'</h2>'+btn("close-modal","Close","x","flat")+'</div><div class="error" role="alert"></div>'+body+'</section></div>';}
-function hideSheet(){overlay.innerHTML="";state.modal="";}
+function sheet(title,body,kind){state.modal=kind||"sheet";syncNativeBack();overlay.innerHTML='<div class="overlay-bg"><section class="sheet" role="dialog" aria-label="'+esc(title)+'"><div class="sheet-handle"></div><div class="row"><h2 class="grow">'+esc(title)+'</h2>'+btn("close-modal","Close","x","flat")+'</div><div class="error" role="alert"></div>'+body+'</section></div>';}
+function hideSheet(){overlay.innerHTML="";state.modal="";syncNativeBack();}
 const mediaTag=(path,kind,cls="")=>path?'<div class="media-slot '+cls+'" data-media="'+esc(path)+'" data-kind="'+esc(kind)+'"><div class="media-placeholder">Loading attachment…</div></div>':"";
 async function hydrate(root=app){const nodes=[...root.querySelectorAll("[data-media]")];await Promise.allSettled(nodes.map(async node=>{if(node.dataset.loading)return;node.dataset.loading="1";try{const url=await api.mediaUrl(node.dataset.media);if(!node.isConnected)return;const kind=node.dataset.kind;const media=document.createElement(kind==="image"?"img":kind==="audio"?"audio":"video");media.src=url;media.className=node.classList.contains("post-slot")?"post-media":"";if(kind!=="image"){media.controls=true;media.preload="metadata";media.playsInline=true;}else{media.alt="Shared photo";media.loading="lazy";}node.replaceChildren(media);}catch{if(node.isConnected)node.textContent="Attachment unavailable";}}));}
-function authScreen(){const reg=state.authMode==="register",form=state.authStage==="form";
+function authScreen(){syncNativeBack();const reg=state.authMode==="register",form=state.authStage==="form";
  const floaters=[[{skin:"#e9b48f",hair:"#3a2418",shirt:"#ffb547",background:"#ff8a65",hairStyle:"bun"},"8%","13%",-8,"l"],[{skin:"#8d5a3b",hair:"#17120f",shirt:"#5ad1a4",background:"#2f6f62",hairStyle:"crop"},"64%","10%",10,""],[{skin:"#f3c7a6",hair:"#c2672f",shirt:"#ff9ec4",background:"#7c3f6e",hairStyle:"wave"},"70%","27%",-6,"l"],[{skin:"#6b4128",hair:"#0f0d0c",shirt:"#8fb7ff",background:"#2d3d6b",hairStyle:"curls"},"10%","33%",12,""],[{skin:"#c98d68",hair:"#5b2a8a",shirt:"#f4eee6",background:"#a5573a",hairStyle:"side"},"42%","23%",-12,""]];
  app.innerHTML='<div class="auth2'+(form?" form":"")+'"><div class="aurora"></div>'+(form?"":floaters.map(([a,x,y,r,sz])=>'<span class="floater" style="left:'+x+';top:'+y+';--r:'+r+'deg">'+avatar(a,sz)+'</span>').join("")+'<span class="sticker s1">⚡ 87 days!</span><span class="sticker s2">New Flick 📸</span>')+'<div class="auth-panel">'+'<div class="brand2">'+relayMark()+'<b>relay</b></div>'+(form?'<h1>'+(reg?"Make your account":"Welcome back")+'</h1><form id="auth-form"><div class="error" role="alert"></div>'+(reg?'<label class="field">'+icon("user",true)+'<input name="display_name" maxlength="40" required placeholder="Display name" autocomplete="nickname"></label>':"")+'<label class="field">'+icon("user",true)+'<input name="username" maxlength="24" required placeholder="Username" autocapitalize="none" autocomplete="username"></label><label class="field">'+icon("lock",true)+'<input type="password" name="password" required '+(reg?'minlength="12" autocomplete="new-password"':'autocomplete="current-password"')+' placeholder="'+(reg?"Password (12+ characters)":"Password")+'"></label>'+(reg?'<label class="checkboxrow"><input type="checkbox" name="age" required> I’m 13 or older and will follow the community rules.</label>':"")+'<button class="btn big '+(reg?"grad":"white")+'" type="submit">'+(reg?"Create account":"Log in")+'</button><button class="linkbtn" type="button" data-action="auth-mode">'+(reg?"Already have an account? Log in":"New here? Create an account")+'</button><button class="linkbtn dim" type="button" data-action="auth-back">Back</button></form>':'<h1>Your friends.<br>Right now.</h1><p>Send Flicks, keep Sparks alive, call anytime.</p><button class="btn big white" data-action="auth-go" data-id="login">Log in</button><button class="btn big grad" data-action="auth-go" data-id="register">Create account</button><small>13+ · Only friends you accept can reach you</small>')+'</div></div>';}
+// Text encryption is device-based. No plaintext send fallback and no manually entered keys.
+let textDevice=null,textDeviceJob=null,textDeviceUser=null,textPolicy=null,legacyHistory=false;
+let pendingTrust=null,securityError="",replyDraft=null,messageReactions=[],pinnedMessage=null;
+const textMarker="Encrypted message";
+async function ensureTextDevice(){
+ const owner=uid();if(!owner)throw Error("Sign in to Relay");
+ if(textDevice&&textDeviceUser===owner)return textDevice;
+ if(textDeviceJob&&textDeviceUser===owner)return textDeviceJob;
+ textDeviceUser=owner;
+ const job=(async()=>{const d=await RelayTextCrypto.localDevice(owner);if(uid()!==owner)throw Error("Session changed");
+  await api.rpc("register_text_device",{p_id:d.id,p_public_key:d.public_key,p_label:window.RelayNative?"Android":"Web"});
+  if(uid()!==owner)throw Error("Session changed");textDevice=d;return d;})();
+ textDeviceJob=job;try{return await job;}finally{if(textDeviceJob===job)textDeviceJob=null;}
+}
+async function refreshTextSetup(){
+ const owner=uid();if(!owner)return;
+ try{const rows=await api.get("relay_text_policy",{select:"required,cutover_at",limit:"1"});if(uid()!==owner)return;textPolicy=rows?.[0]||null;if(textPolicy)await ensureTextDevice();}catch(e){securityError=e.message;}
+}
+async function textDirectory(cid,{approve=false}={}){
+ const owner=uid(),d=await ensureTextDevice();
+ // Re-read membership to avoid choosing recipients from an outdated cached group roster.
+ const memberships=await api.get("conversation_members",{select:"user_id,status",conversation_id:"eq."+cid,status:"eq.accepted",limit:"9"});
+ const ids=[...new Set((memberships||[]).filter(x=>x.status==="accepted").map(x=>x.user_id))];
+ if(!ids.includes(owner)||ids.length>8||!ids.every(C.validUUID))throw Error("Conversation unavailable");
+ const all=await api.get("relay_text_devices",{select:"id,user_id,public_key,label,revoked_at",user_id:"in.("+ids.join(",")+")",limit:"250"});
+ if(uid()!==owner)throw Error("Session changed");
+ const active=all.filter(x=>!x.revoked_at),known=new Map();let changed=[];
+ const fingerprint=JSON.stringify(active.map(x=>[x.user_id,x.id,x.public_key]).sort((a,b)=>a[1].localeCompare(b[1])));
+ if(approve&&approve!==fingerprint)throw Error("Device list changed again. Try sending another message.");
+ if(!active.some(x=>x.id===d.id&&x.public_key===d.public_key&&x.user_id===owner))throw Error("This encryption device has been removed");
+ for(const user of ids){
+  const rows=active.filter(x=>x.user_id===user),key="pins:"+owner+":"+user,previous=await RelayTextCrypto.getLocal(key);
+  const result=RelayTextCrypto.assessDirectory(previous,rows);
+  if(result.replaced)throw Error("A known encryption key changed unexpectedly. Sending is blocked.");
+  if(result.changed&&!approve){changed.push(display(profile(user)));Object.entries(previous||{}).forEach(([id,pub])=>known.set(id,pub));}
+  else{const pins=result.pins;await RelayTextCrypto.setLocal(key,pins);Object.entries(pins).forEach(([id,pub])=>known.set(id,pub));}
+ }
+ const missing=ids.filter(id=>!active.some(x=>x.user_id===id));
+ // Remember revoked public keys locally so older messages can still be authenticated.
+ const senders=new Map(all.filter(x=>known.get(x.id)===x.public_key).map(x=>[x.id,x]));
+ return {device:d,active,senders,changed,missing,fingerprint};
+}
+async function decodeTextRows(cid,rows){
+ if(!rows.some(r=>r.e2ee))return rows;
+ let directory;try{directory=await textDirectory(cid);}catch(e){securityError=e.message;return rows.map(m=>m.e2ee?{...m,body:"Encrypted text unavailable on this device",textLocked:true}:m);}
+ return Promise.all(rows.map(async m=>{
+  if(!m.e2ee)return m;const sender=directory.senders.get(m.e2ee_sender);
+  try{if(!sender)throw Error("Unknown sender device");const body=await RelayTextCrypto.openText(m,m.e2ee,directory.device,sender);return {...m,body};}
+  catch{return {...m,body:"Encrypted text unavailable on this device",textLocked:true};}
+ }));
+}
+function textSafetyBar(){
+ if(!textPolicy)return "";
+ return '<div class="text-security-bar">'+icon("lock",true)+'<span>'+(legacyHistory?"Older history · not end-to-end encrypted":"New texts require device encryption")+'</span><button data-action="legacy-history" type="button">'+(legacyHistory?"New texts":"Older history")+'</button></div>';
+}
+function isLegacy(m){return !m.e2ee&&(m.kind==="text"||textPolicy?.cutover_at&&new Date(m.created_at)<new Date(textPolicy.cutover_at));}
+function visibleChatMessages(){return textPolicy?state.messages.filter(m=>legacyHistory?isLegacy(m):!isLegacy(m)):state.messages;}
+async function securitySheet(){
+ const owner=uid(),d=await ensureTextDevice(),rows=await api.get("relay_text_devices",{select:"id,label,created_at,revoked_at",user_id:"eq."+owner,order:"created_at.desc"});
+ if(uid()!==owner)return;
+ sheet("Text security",'<p class="muted">Text keys are generated automatically on each device. New text is encrypted for active devices; old history and attachments are not end-to-end encrypted. New devices cannot decrypt previously sent texts. First contact is not independently verified.</p><div class="lbl">Your encryption devices</div>'+rows.filter(r=>!r.revoked_at).map(r=>'<div class="row security-device"><div class="grow"><b>'+esc(r.label)+'</b><small>'+esc(r.id===d.id?"This device":"Active device")+'</small></div>'+(r.id!==d.id?'<button class="btn inline" data-action="revoke-text-device" data-id="'+esc(r.id)+'">Remove</button>':'')+'</div>').join(""),"text-security");
+}
 async function getMessages(params,cols){
  if(state.v2){try{return await api.get("messages",{select:cols==="*"?"*":cols+",flick",...params});}catch(e){if(!/flick/i.test(String(e.message)))throw e;state.v2=false;}}
  return api.get("messages",{select:cols,...params});
@@ -198,7 +260,7 @@ async function loadHome(force=false){
  api.get("posts",{select:"*",order:"created_at.desc",limit:"80"}),api.get("reactions",{select:"post_id,user_id",limit:"1500"}),api.get("calls",{select:"*",ended_at:"is.null",order:"created_at.desc",limit:"30"}),api.get("call_members",{select:"*",user_id:"eq."+uid(),limit:"100"})
  ]);
  if(!me?.[0])throw new Error("This login is not a registered Relay account.");
- state.me=me[0];state.profiles=new Map((profiles||[]).map(p=>[p.id,p]));state.profiles.set(uid(),state.me);
+ state.me=me[0];if(!textDevice&&(!textDeviceJob))void refreshTextSetup();state.profiles=new Map((profiles||[]).map(p=>[p.id,p]));state.profiles.set(uid(),state.me);
  state.friendships=friendships||[];state.blocks=blocks||[];state.conversations=chats||[];state.members=members||[];state.posts=posts||[];state.reactions=reactions||[];state.calls=calls||[];state.callMembers=callMembers||[];
  const ids=allowedChats().map(c=>c.id);
  const recent=ids.length?await getMessages({conversation_id:"in.("+ids.join(",")+")",order:"created_at.desc",limit:"200"},"id,conversation_id,sender_id,body,kind,created_at"):[];
@@ -242,13 +304,16 @@ async function loadChat(force=false){
  if(!state.chat||state.view!=="chat")return;
  const current=state.chat.id;
  void loadSharedWall(current);
- const rows=await getMessages({conversation_id:"eq."+current,order:"created_at.desc",limit:"150"},"*");
+ const raw=await getMessages({conversation_id:"eq."+current,order:"created_at.desc",limit:"150"},"*");const rows=await decodeTextRows(current,raw||[]);
+ const ids=rows.map(m=>m.id);
+ const [rx,pins]=await Promise.all([ids.length?api.get("message_reactions",{message_id:"in.("+ids.join(",")+")",limit:"1000"}).catch(()=>[]):[],api.get("chat_pins",{conversation_id:"eq."+current,limit:"1"}).catch(()=>[])]);
  const fids=(rows||[]).filter(m=>m.flick).map(m=>m.id);
  if(state.v2&&fids.length){try{const o=await api.get("flick_opens",{select:"message_id,user_id,opened_at",message_id:"in.("+fids.join(",")+")"});const known=new Set(state.opens.map(x=>x.message_id+x.user_id));for(const x of o||[])if(!known.has(x.message_id+x.user_id))state.opens.push(x);}catch{}}
  if(state.chat?.id!==current||state.view!=="chat")return;
- const ordered=(rows||[]).reverse(),key=JSON.stringify([ordered.map(x=>x.id),state.opens.length,state.members.filter(x=>x.conversation_id===current&&x.user_id!==uid()).map(x=>[x.user_id,x.last_read_at])]);
+ messageReactions=rx||[];pinnedMessage=pins?.[0]||null;refreshPinned();
+ const ordered=(rows||[]).reverse(),key=JSON.stringify([ordered.map(x=>[x.id,x.textLocked||false,x.body]),state.opens.length,JSON.stringify(messageReactions),pinnedMessage?.message_id,state.members.filter(x=>x.conversation_id===current&&x.user_id!==uid()).map(x=>[x.user_id,x.last_read_at])]);
  if(force||key!==state.lastChatKey){
-  state.messages=ordered;state.lastChatKey=key;
+  state.messages=ordered;state.lastChatKey=key;refreshPinned();
   const list=$("message-list");if(list){const near=chatNearBottom(list);list.innerHTML=messageHtml();if(force||near||Date.now()<keyboardPinUntil)scrollChatBottom();await hydrate(list);if(list.isConnected&&(force||near||Date.now()<keyboardPinUntil))scrollChatBottom();}
   const mine=state.members.find(x=>x.conversation_id===current&&x.user_id===uid());
   if(!document.hidden&&ordered.some(m=>m.sender_id!==uid()&&new Date(m.created_at)>new Date(mine?.last_read_at||0))){
@@ -260,12 +325,34 @@ async function loadChat(force=false){
 let typingInterval=null,typingTimeout=null,typingChat=null,typingSent=0,typingReceiveBusy=false;
 const noticeIds=new Map();let noticeReady=false;
 function webNotificationsEnabled(){try{return localStorage.getItem("relay_web_notifications")==="on"&&globalThis.Notification?.permission==="granted";}catch{return false;}}
+const WEB_PUSH_PUBLIC="BNCfWxjrVzMmfyCF2XUZWdga9P4zmP2o7CggMZBKS6ecR8jvXFnJsvKqlVAY7miy0UQpgakwlMoBZm9v27TxIyk";
+let webPushRegistered=false;
+function pushKey(){const x=WEB_PUSH_PUBLIC.replace(/-/g,"+").replace(/_/g,"/");return Uint8Array.from(atob(x+"=".repeat((4-x.length%4)%4)),c=>c.charCodeAt(0));}
+async function registerWebPush(allowNew=true){
+ if(window.RelayNative||!webNotificationsEnabled()||!navigator.serviceWorker||!window.PushManager)return false;
+ const owner=uid();if(!owner)return false;
+ const reg=await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error("Relay notification service is still starting")),5000))]);
+ let sub=await reg.pushManager.getSubscription();
+ if(!sub&&allowNew)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushKey()});
+ if(!sub||uid()!==owner)return false;
+ const obj=sub.toJSON();await api.rpc("register_relay_push",{p_endpoint:obj.endpoint,p_p256dh:obj.keys.p256dh,p_auth:obj.keys.auth,p_typing:!!prefs.typingNotifications});
+ if(uid()!==owner)return false;webPushRegistered=true;return true;
+}
+async function removeWebPush(){
+ webPushRegistered=false;
+ if(window.RelayNative||!navigator.serviceWorker)return;
+ try{const reg=await navigator.serviceWorker.getRegistration(),sub=await reg?.pushManager?.getSubscription();
+ if(sub){try{if(uid())await api.rpc("unregister_relay_push",{p_endpoint:sub.endpoint});}finally{await sub.unsubscribe();}}}catch{}
+}
 async function toggleChatNotifications(){
  if(window.RelayNative?.chatNotificationsEnabled){const on=!window.RelayNative.chatNotificationsEnabled();window.RelayNative.setChatNotifications(on);toast(on?"Chat notifications enabled":"Chat notifications disabled");render();return;}
- if(!globalThis.Notification){toast("This browser does not support system notifications.");return;}
- if(webNotificationsEnabled()){localStorage.removeItem("relay_web_notifications");toast("Chat notifications disabled");render();return;}
- try{const permission=await Notification.requestPermission();if(permission==="granted"){localStorage.setItem("relay_web_notifications","on");toast("Chat notifications enabled while Relay is running");}else toast("Allow notifications in your browser or device settings.");render();}catch(e){err(e);}
+ if(!globalThis.Notification){toast("Install Relay to the Home Screen to use notifications on supported iPhones.");return;}
+ if(webNotificationsEnabled()){localStorage.removeItem("relay_web_notifications");await removeWebPush();toast("Chat notifications disabled");render();return;}
+ try{const permission=await Notification.requestPermission();if(permission==="granted"){
+  localStorage.setItem("relay_web_notifications","on");try{const live=await registerWebPush(true);toast(live?"Background chat notifications enabled":"Chat notifications enabled while Relay is running");}catch{toast("Permission granted, but background push registration failed. Try toggling again.");}
+ }else toast("Allow notifications in your browser or device settings.");render();}catch(e){err(e);}
 }
+
 function noticeIncoming(rows){
  if(!uid())return;
  const last=new Map();
@@ -277,7 +364,7 @@ function noticeIncoming(rows){
    if(state.view==="chat"&&state.chat?.id===cid&&!document.hidden)continue;
    const who=titleFor(c);
    if(!document.hidden)toast("New chat from "+who);
-   if(!window.RelayNative&&webNotificationsEnabled()){
+   if(!window.RelayNative&&webNotificationsEnabled()&&!webPushRegistered){
     const options={body:"Open Relay to read it.",tag:"relay-chat-"+cid,icon:"icon-192.png"};
     try{if(navigator.serviceWorker?.getRegistration)navigator.serviceWorker.getRegistration().then(reg=>{if(reg)return reg.showNotification("New chat from "+who,options);new Notification("New chat from "+who,options);}).catch(()=>{});else new Notification("New chat from "+who,options);}catch{}
    }
@@ -285,13 +372,30 @@ function noticeIncoming(rows){
  }
  for(const [cid,m]of last)noticeIds.set(cid,m.id);noticeReady=true;
 }
+let typingNoticeBusy=false,typingNoticeAt=0;const typingNoticeSeen=new Map();
+async function checkTypingNotices(){
+ const owner=uid();if(!owner||typingNoticeBusy||Date.now()-typingNoticeAt<3500||!prefs.typingNotifications)return;
+ typingNoticeAt=Date.now();typingNoticeBusy=true;
+ try{const rows=await api.get("chat_typing_alerts",{select:"conversation_id,user_id,started_at",user_id:"neq."+owner,limit:"50"});
+  if(uid()!==owner)return;
+  for(const r of rows||[]){if(!C.validUUID(r.conversation_id)||!C.validUUID(r.user_id)||Date.now()-new Date(r.started_at)>15000)continue;
+   const key=r.conversation_id+":"+r.user_id;if(typingNoticeSeen.get(key)===r.started_at)continue;typingNoticeSeen.set(key,r.started_at);
+   if(state.view==="chat"&&state.chat?.id===r.conversation_id&&!document.hidden)continue;
+   if(window.RelayNative){if(!document.hidden&&window.RelayNative.typingNotificationsEnabled?.())toast(display(profile(r.user_id))+" is typing…");continue;}
+   if(!document.hidden)toast(display(profile(r.user_id))+" is typing…");
+   if(webNotificationsEnabled()&&!webPushRegistered&&document.hidden){const options={body:"A friend is typing…",tag:"relay-typing-"+r.conversation_id,icon:"icon-192.png"};
+    const reg=await navigator.serviceWorker?.getRegistration();if(reg)await reg.showNotification("Relay Social",options);else new Notification("Relay Social",options);}
+  }
+  if(typingNoticeSeen.size>500)typingNoticeSeen.clear();
+ }catch{}finally{typingNoticeBusy=false;}
+}
 function stopTyping(){
  clearTimeout(typingTimeout);typingTimeout=null;const cid=typingChat;typingChat=null;typingSent=0;
  if(cid&&uid())void api.rpc("set_chat_typing",{p_conversation:cid,p_typing:false}).catch(()=>{});
 }
 function sendTyping(){
  const cid=state.chat?.id;const input=$("message-input");
- if(!uid()||state.view!=="chat"||document.hidden||!cid||!input?.value.trim()){stopTyping();return;}
+ if(!uid()||legacyHistory||state.view!=="chat"||document.hidden||!cid||!input?.value.trim()){stopTyping();return;}
  if(typingChat&&typingChat!==cid)stopTyping();
  typingChat=cid;const now=Date.now();
  if(now-typingSent>=1800){typingSent=now;void api.rpc("set_chat_typing",{p_conversation:cid,p_typing:true}).catch(()=>{});}
@@ -308,7 +412,7 @@ async function pollTyping(){
  }catch{const el=$("typing-status");if(el)el.hidden=true;}finally{typingReceiveBusy=false;}
 }
 document.addEventListener("input",e=>{if(e.target.id==="message-input")sendTyping();});
-function poll(){clearInterval(typingInterval);typingInterval=setInterval(()=>void pollTyping(),1600);clearInterval(state.poll);state.poll=setInterval(async()=>{if(!uid()||state.loading||document.hidden)return;state.loading=true;try{await loadHome();await loadChat();if(state.view==="chat")updateCallBanner();else if(!state.modal&&!state.view&&state.tab==="chats"&&!callsController.active&&incomingCall())updateIncoming();}catch(e){if(!api.session){stopSession();authScreen();}}finally{state.loading=false;}},4200);}
+function poll(){if(!window.RelayNative&&webNotificationsEnabled())void registerWebPush(false).catch(()=>{});clearInterval(typingInterval);typingInterval=setInterval(()=>{void pollTyping();void checkTypingNotices();},1600);clearInterval(state.poll);state.poll=setInterval(async()=>{if(!uid()||state.loading||document.hidden)return;state.loading=true;try{await loadHome();await loadChat();if(state.view==="chat")updateCallBanner();else if(!state.modal&&!state.view&&state.tab==="chats"&&!callsController.active&&incomingCall())updateIncoming();}catch(e){if(!api.session){stopSession();authScreen();}}finally{state.loading=false;}},4200);}
 function incomingCall(){return state.calls.find(c=>c.creator!==uid()&&Date.now()-new Date(c.created_at).getTime()<120000&&!state.callMembers.find(m=>m.call_id===c.id&&["declined","left"].includes(m.state)));}
 function incomingHtml(){const c=incomingCall();if(!c||callsController.active)return"";const conv=state.conversations.find(x=>x.id===c.conversation_id);return '<div class="pending-banner"><div class="row">'+avatar(profile(c.creator))+'<div class="grow"><b>'+esc(titleFor(conv))+'</b><div class="muted">Incoming '+esc(c.mode)+' call</div></div>'+btn("decline-call","Decline","end","danger",c.id)+btn("join-call","Accept","phone","primary",c.id)+'</div></div>';}
 function updateIncoming(){const el=$("incoming-banner");if(el)el.innerHTML=incomingHtml();}
@@ -350,8 +454,8 @@ function friendsScreen(){
 function newChatSheet(){
  let friends=acceptedFriends();sheet("New chat",friends.length?'<form id="new-chat-form"><div class="fieldlabel">Group name (for multiple friends)</div><label class="field"><input name="name" maxlength="64" placeholder="Weekend crew"></label><div class="section-title">Choose friends</div>'+friends.map(p=>'<label class="user-row">'+avatar(p)+'<div class="grow"><b>'+esc(display(p))+'</b><div class="muted">@'+esc(p.username)+'</div></div><input type="checkbox" name="friend" value="'+p.id+'" style="accent-color:var(--accent);width:22px;height:22px"></label>').join("")+'<button type="submit" class="btn full" style="margin-top:18px">Create chat</button></form>':empty("users","No accepted friends yet","Add someone first.","tab-friends","Find friends"),"new-chat");
 }
-async function openChat(id){const c=state.conversations.find(x=>x.id===id);if(!c||myMembership(c)?.status!=="accepted")throw new Error("Conversation is unavailable.");hideSheet();stopTyping();cancelVoice();stopCamera();state.chat=c;state.view="chat";state.messages=[];state.lastChatKey="";sharedWall=null;wallSeq++;render();await loadChat(true);}
-function chatScreen(){const c=state.chat,other=c.kind==="direct"?state.members.find(m=>m.conversation_id===c.id&&m.user_id!==uid())?.user_id:null,sp=state.sparks.get(c.id);return '<div class="screen chat-screen chat2">'+chatWall(c.id)+'<header class="chat-head2">'+btn("back","Back","back","flat")+'<button class="chat-who" data-action="'+(other?"friend-profile":"chat-options")+'" data-id="'+esc(other||"")+'">'+avatarFor(c)+(other?petBuddy(profile(other),"xs"):"")+'<span class="grow"><b>'+esc(titleFor(c))+friendEmoji(c)+'</b><small>'+(c.kind==="group"?state.members.filter(m=>m.conversation_id===c.id&&m.status==="accepted").length+" members":"Private chat")+(sp?' · <span class="spk">⚡'+sp.days+' days</span>':"")+'</small></span></button>'+btn("start-voice","Voice call","phone","gbtn callv")+btn("start-video","Video call","video","gbtn callc")+btn("chat-style","Chat style and background","palette","gbtn",c.id)+'</header><div id="chat-call-banner"></div><div id="message-list" class="message-list">'+messageHtml()+'</div><div id="typing-status" class="typing-status" role="status" hidden></div><form id="message-form" class="composer2">'+btn("quick-camera","Send a Flick","camera","capmini",c.id)+'<label class="field glassfield"><textarea name="message" id="message-input" rows="1" maxlength="4000" placeholder="Chat…"></textarea>'+btn("attach-chat","Attach","image","flat")+btn("voice-note","Voice note","mic","flat")+'</label><button type="submit" class="iconbtn sendbtn" aria-label="Send">'+icon("send")+'</button></form></div>';}
+async function openChat(id){const c=state.conversations.find(x=>x.id===id);if(!c||myMembership(c)?.status!=="accepted")throw new Error("Conversation is unavailable.");hideSheet();stopTyping();cancelVoice();stopCamera();state.chat=c;state.view="chat";legacyHistory=false;pendingTrust=null;replyDraft=null;messageReactions=[];pinnedMessage=null;state.messages=[];state.lastChatKey="";sharedWall=null;wallSeq++;if(!textPolicy)await refreshTextSetup();render();await loadChat(true);}
+function chatScreen(){const c=state.chat,other=c.kind==="direct"?state.members.find(m=>m.conversation_id===c.id&&m.user_id!==uid())?.user_id:null,sp=state.sparks.get(c.id);return '<div class="screen chat-screen chat2">'+chatWall(c.id)+'<header class="chat-head2">'+btn("back","Back","back","flat")+'<button class="chat-who" data-action="'+(other?"friend-profile":"chat-options")+'" data-id="'+esc(other||"")+'">'+avatarFor(c)+(other?petBuddy(profile(other),"xs"):"")+'<span class="grow"><b>'+esc(titleFor(c))+friendEmoji(c)+'</b><small>'+(c.kind==="group"?state.members.filter(m=>m.conversation_id===c.id&&m.status==="accepted").length+" members":"Private chat")+(sp?' · <span class="spk">⚡'+sp.days+' days</span>':"")+'</small></span></button>'+btn("start-voice","Voice call","phone","gbtn callv")+btn("start-video","Video call","video","gbtn callc")+btn("chat-style","Chat style and background","palette","gbtn",c.id)+'</header>'+textSafetyBar()+'<div id="chat-call-banner"></div><div id="pinned-message">'+pinBar()+'</div><div id="message-list" class="message-list">'+messageHtml()+'</div><div id="typing-status" class="typing-status" role="status" hidden></div><div id="reply-draft">'+replyBar()+'</div><form id="message-form" class="composer2"'+(legacyHistory?' hidden':'')+' >'+btn("quick-camera","Send a Flick","camera","capmini",c.id)+'<label class="field glassfield"><textarea name="message" id="message-input" rows="1" maxlength="4000" placeholder="Chat…"></textarea>'+btn("attach-chat","Attach","image","flat")+btn("voice-note","Voice note","mic","flat")+'</label><button type="submit" class="iconbtn sendbtn" aria-label="Send">'+icon("send")+'</button></form></div>';}
 function flickCard(m,mine){let label,act="";if(mine){label=openedByOther(m.id)?"Opened":"Delivered";}else if(openedBy(m.id,uid())){label="Opened";}else{label="Tap to open";act=' data-action="open-flick" data-id="'+esc(m.id)+'"';}return '<button class="flick-tile '+(act?"fresh":"")+(mine?" mine":"")+'"'+act+'><span class="ft-blur"></span><span class="ft-in"><span class="ft-icon">'+icon(m.kind==="video"?"video":"camera")+'</span><b>'+(act?"Tap to open Flick":"Flick")+'</b><small>'+(m.kind==="video"?"Video":"Photo")+' · '+(act?"view once":label)+'</small></span></button>';}
 function readReceipt(m,receiptId){
  if(!prefs.receipts||m.id!==receiptId||m.sender_id!==uid()||m.flick||!state.chat)return "";
@@ -360,12 +464,43 @@ function readReceipt(m,receiptId){
  const text=read?(state.chat.kind==="group"?"Seen by "+read:"Read"):"Sent";
  return '<span class="read-receipt '+(read?"seen":"")+'">'+(read?'✓✓ ':'✓ ')+esc(text)+'</span>';
 }
-function messageHtml(){const receiptId=C.latestReceiptMessageId(state.messages,uid());return state.messages.length?'<div class="date-divider">Conversation</div>'+state.messages.map(m=>{const mine=m.sender_id===uid();if(m.flick)return '<div class="message-wrap '+(mine?"mine":"")+'">'+(!mine?avatar(profile(m.sender_id),"s"):"")+flickCard(m,mine)+'</div><div class="meta-time">'+esc(time(m.created_at))+'</div>';return '<div class="message-wrap '+(mine?"mine":"")+'">'+(!mine?avatar(profile(m.sender_id),"s"):"")+'<div class="bubble '+(mine?"mine":"")+'">'+(!mine&&state.chat.kind==="group"?'<div class="sender-tag">'+esc(display(profile(m.sender_id)))+'</div>':"")+(m.kind==="text"?esc(m.body):mediaTag(m.media_path,m.kind)+(m.body?'<div>'+esc(m.body)+'</div>':""))+'</div><button class="message-actions" data-action="message-options" data-id="'+m.id+'" aria-label="Message options">'+icon("more",true)+'</button></div><div class="meta-time">'+esc(time(m.created_at))+readReceipt(m,receiptId)+'</div>';}).join(""):empty("chat","Say hello","Send a Flick, a message or a voice note.");}
+const MESSAGE_EMOJIS=["❤️","😂","👍","😮","😢","🔥"];
+function snippet(m){if(!m)return "Message unavailable";if(m.kind!=="text")return "Attachment";return (m.textLocked?"Encrypted text unavailable":m.body||"").slice(0,90);}
+function jumpMessage(id){const target=$("msg-"+id);if(target){target.scrollIntoView({block:"center",behavior:prefs.motion?"smooth":"instant"});target.classList.remove("msg-highlight");requestAnimationFrame(()=>target.classList.add("msg-highlight"));}else toast("Message is not in this loaded history.");}
+function replyBar(){return replyDraft&&!legacyHistory?'<div class="reply-strip"><span class="grow"><b>Replying to '+esc(display(profile(replyDraft.sender_id)))+'</b><small>'+esc(snippet(replyDraft))+'</small></span>'+btn("cancel-reply","Cancel reply","x","flat")+'</div>':"";}
+function pinBar(){if(!pinnedMessage||legacyHistory)return "";return '<div class="reply-strip pinned-strip">'+icon("pin",true)+'<button class="grow" data-action="jump-msg" data-id="'+esc(pinnedMessage.message_id)+'"><b>Pinned message</b><small>'+esc(snippet(state.messages.find(m=>m.id===pinnedMessage.message_id)))+'</small></button>'+btn("unpin-message","Unpin","x","flat")+'</div>';}
+function refreshPinned(){const el=$("pinned-message");if(el)el.innerHTML=pinBar();}
+function reactionHtml(id){const rows=messageReactions.filter(r=>r.message_id===id&&MESSAGE_EMOJIS.includes(r.emoji));const counts=new Map();for(const r of rows)counts.set(r.emoji,(counts.get(r.emoji)||0)+1);
+ return counts.size?'<div class="msg-reactions">'+[...counts].map(([e,n])=>'<button type="button" class="react-pill '+(rows.some(r=>r.emoji===e&&r.user_id===uid())?"mine":"")+'" data-action="react-message" data-id="'+esc(id+"|"+e)+'">'+e+' '+n+'</button>').join("")+'</div>':"";}
+function messageHtml(){
+ const visible=visibleChatMessages(),receiptId=legacyHistory?null:C.latestReceiptMessageId(visible,uid());
+ return visible.length?'<div class="date-divider">'+(legacyHistory?"Archived history":"Conversation")+'</div>'+visible.map(m=>{
+  const mine=m.sender_id===uid(),reply=m.reply_to?state.messages.find(x=>x.id===m.reply_to):null;
+  if(m.flick)return '<div id="msg-'+esc(m.id)+'" class="message-wrap '+(mine?"mine":"")+'">'+(!mine?avatar(profile(m.sender_id),"s"):"")+flickCard(m,mine)+'</div><div class="meta-time">'+esc(time(m.created_at))+'</div>';
+  const quote=m.reply_to?'<button class="msg-quote" data-action="jump-msg" data-id="'+esc(m.reply_to)+'"><b>'+esc(reply?display(profile(reply.sender_id)):"Reply")+'</b><small>'+esc(snippet(reply))+'</small></button>':"";
+  return '<div id="msg-'+esc(m.id)+'" class="message-wrap '+(mine?"mine":"")+'">'+(!mine?avatar(profile(m.sender_id),"s"):"")+'<div class="bubble '+(mine?"mine":"")+'">'+(!mine&&state.chat.kind==="group"?'<div class="sender-tag">'+esc(display(profile(m.sender_id)))+'</div>':"")+quote+(m.kind==="text"?esc(m.body):mediaTag(m.media_path,m.kind)+(m.body?'<div>'+esc(m.body)+'</div>':""))+reactionHtml(m.id)+'</div><button class="message-actions" data-action="message-options" data-id="'+esc(m.id)+'" aria-label="Message options">'+icon("more",true)+'</button></div><div class="meta-time">'+esc(time(m.created_at))+readReceipt(m,receiptId)+'</div>';
+ }).join(""):empty("chat",legacyHistory?"No older messages":"Say hello",legacyHistory?"Older history is read-only.":"Send an encrypted text.");
+}
 function updateCallBanner(){const el=$("chat-call-banner");if(!el||!state.chat)return;const call=state.calls.find(x=>x.conversation_id===state.chat.id);el.innerHTML=call&&!callsController.active?'<div class="pending-banner" style="margin:7px 12px"><div class="row">'+icon("phone")+'<div class="grow"><b>Active '+esc(call.mode)+' call</b></div><button class="btn inline" data-action="join-call" data-id="'+call.id+'">Join</button></div></div>':"";}
 async function sendMessage(body,kind="text",path=null,conversation=state.chat?.id,flick=false){
  if(!conversation)throw new Error("Choose a conversation first.");
  const row={conversation_id:conversation,sender_id:uid(),kind,body:body||"",media_path:path};if(flick&&state.v2)row.flick=true;
+ if(kind==="text"){
+  if(path||flick)throw Error("Invalid text");
+  const owner=uid(),directory=await textDirectory(conversation);
+  if(directory.missing.length)throw Error("Everyone in this chat must update Relay before encrypted texts can be sent.");
+  if(directory.changed.length){
+   pendingTrust={cid:conversation,owner,fingerprint:directory.fingerprint};
+   sheet("New encryption device",'<p>One or more people in this chat have a new device: '+esc(directory.changed.join(", "))+'. Only continue if you know they added the device. No key entry needed.</p><button class="btn full" data-action="approve-device-change">Trust new devices</button>',"trust-device");
+   throw Error("Confirm the device change before sending.");
+  }
+  const meta={id:crypto.randomUUID(),conversation_id:conversation,sender_id:owner,e2ee_sender:directory.device.id};
+  const payload=await RelayTextCrypto.sealText(meta,body,directory.device,directory.active);
+  if(uid()!==owner)throw Error("Session changed");
+  Object.assign(row,meta,{body:textMarker,e2ee:payload});if(replyDraft?.conversation_id===conversation)row.reply_to=replyDraft.id;
+ }
  await api.insert("messages",row);
+ if(kind==="text"&&replyDraft?.conversation_id===conversation){replyDraft=null;if($("reply-draft"))$("reply-draft").innerHTML="";}
  if(state.chat?.id===conversation&&state.view==="chat")await loadChat(true);
 }
 async function sendFile(file,conversation=state.chat?.id,flick=false,quiet=false){if(!conversation)throw new Error("Choose a chat.");if(!quiet)toast("Uploading…");const media=await api.upload(file,"chat/"+conversation+"/"+uid());await sendMessage("",media.kind,media.path,conversation,flick&&media.kind!=="audio");if(!quiet)toast("Sent");}
@@ -382,7 +517,7 @@ async function openPost(id){const p=state.posts.find(x=>x.id===id);if(!p)throw n
 function profileScreen(){const p=state.me,mine=state.posts.filter(x=>x.author_id===uid()&&x.kind==="moment"),views=id=>state.views.filter(v=>v.post_id===id&&v.viewer!==uid()).length,total=mine.reduce((n,x)=>n+views(x.id),0),top=[...state.sparks.values()].sort((a,b)=>b.days-a.days).slice(0,4);
  return '<div class="screen you2"><div class="splash-bg"></div><header class="topbar clear"><span class="grow"></span>'+btn("settings","Settings","settings","gbtn")+'</header><div class="content"><div class="hero"><button class="hero-av" data-action="avatar-editor" aria-label="Edit avatar">'+avatar(p,"xl")+petBuddy(p,"l")+'</button><h1>'+esc(display(p))+'</h1><div class="handle">@'+esc(p.username)+'</div>'+(p.bio?'<p class="bio" data-action="edit-profile">'+esc(p.bio)+'</p>':'<button class="addbio" data-action="edit-profile">+ Add a bio</button>')+'<div class="row hero-btns"><button class="chip on" data-action="avatar-editor">✏️ Edit avatar</button><button class="chip" data-action="edit-profile">Edit profile</button></div></div><div class="stats"><span><b>'+acceptedFriends().length+'</b>Friends</span><span><b>⚡'+state.sparks.size+'</b>Sparks</span><span><b>'+mine.length+'</b>Moments</span></div><div class="lbl">My Moment'+(mine.length?' · <button class="linkbtn inline" data-action="moment-viewers">'+total+' views</button>':"")+'</div><div class="hscroll">'+mine.map(x=>'<button class="mtile mini" data-action="view-moment" data-id="'+esc(x.id)+'">'+(x.media_path?mediaTag(x.media_path,x.media_kind,"mt-media"):'<span class="mt-text">'+esc(x.body)+'</span>')+'<span class="mt-meta"><small>👁 '+views(x.id)+'</small></span></button>').join("")+'<button class="mtile mini add" data-action="tab" data-id="camera">'+icon("plus")+'</button></div>'+'<div class="lbl">Photos on my profile</div>'+(state.myPhotos==null?'<div class="muted" style="padding:6px 4px">Loading…</div>':photoGrid(state.myPhotos,true))+'<p class="muted small" style="margin:8px 4px 0">Anyone on Relay who opens your profile can see these.</p>'+(top.length?'<div class="lbl">Top Sparks</div><div class="topsparks">'+top.map(x=>{const c=state.conversations.find(c=>c.id===x.conversation_id);return c?'<button data-action="open-chat" data-id="'+c.id+'">'+avatarFor(c)+'<span class="spk">⚡'+x.days+'</span></button>':"";}).join("")+'</div>':"")+(window.RelayNative?.checkUpdate?'<div class="lbl">App</div><div class="update-slot">'+updateBanner()+'</div><div class="cardlist">'+settingRow("check-update","check","Check for updates","Installed: build "+(window.RelayNative.buildNumber?.()||"?"))+'</div>':"")+(window.RelayNative?.ringerEnabled?'<div class="lbl">Calls</div><div class="cardlist">'+settingRow("toggle-ringer","bell","Ring when Relay is closed",window.RelayNative.ringerEnabled()?"On":"Off")+'</div>':"")+'</div>'+nav()+'</div>';}
 const settingRow=(a,i,title,desc="")=>'<button class="settings-row" data-action="'+a+'"><span class="iconbtn">'+icon(i,true)+'</span><div class="grow"><b>'+esc(title)+'</b><div class="muted">'+esc(desc)+'</div></div>'+icon("chev",true)+'</button>';
-function settingsScreen(){return '<div class="screen full">'+header("Settings","",true)+'<div class="content"><div class="row" style="padding:16px 0">'+avatar(state.me,"l")+'<div class="grow"><h2 style="margin:0">'+esc(display(state.me))+'</h2><span class="muted">@'+esc(state.me.username)+'</span></div></div><div class="section-title">Account</div>'+settingRow("edit-profile","edit","Edit profile","Change your display name")+settingRow("avatar-editor","smile","Customize avatar","Your original Relay character")+'<div class="section-title">Notifications</div>'+settingRow("toggle-chat-notifications","bell","Chat notifications",window.RelayNative?.chatNotificationsEnabled?(window.RelayNative.chatNotificationsEnabled()?"On · Android notifications":"Off"):(webNotificationsEnabled()?"On · while Relay is running":"Off · tap to allow"))+'<div class="plus-card"><span class="plus-badge">'+icon("sparkle")+'</span><span class="grow"><b>Relay+</b><small>Every extra, free for everyone. No subscription.</small></span></div><div class="section-title">Make it yours</div>'+prefChoice("launch","home","or hold any dock icon")+prefChoice("accent","palette")+prefChoice("base","moon")+settingRow("chat-style","image","Default chat background",(WALLS.find(w=>w[0]===prefs.chatBg)||["","Your photo"])[1])+prefChoice("bubble","chat")+prefChoice("textSize","type")+settingRow("avatar-pet","paw","Pet buddy",PET_NAMES[C.normalizeAvatar(state.me.avatar).pet]||"No pet")+'<div class="section-title">Chats</div>'+(window.RelayNative?.typingNotificationsEnabled?prefRowHtml("toggle-typing-notifications","","bell","Typing notifications","Get a notification when a friend starts typing",window.RelayNative.typingNotificationsEnabled()):"")+prefToggle("typingList","chat","Typing in your chat list","See who’s typing without opening the chat")+prefToggle("receipts","check","Read receipts","Show Sent / Read under your messages")+prefToggle("sparks","bolt","Spark counts","Show ⚡ streak days next to friends")+prefToggle("bestEmoji","smile","Friend emojis","Show the emojis you pick for friends")+prefToggle("rings","clock","Moments on Chats","Show friends’ Moments above your chats")+prefToggle("compact","users","Compact chat list","Fit more chats on screen")+prefToggle("enterSend","send","Enter to send","Shift + Enter makes a new line")+'<div class="section-title">Camera</div>'+prefToggle("rearFirst","camera","Start on back camera","Open the camera facing away from you")+prefToggle("mirrorSave","flip","Mirror selfies","Save front camera shots the way you see them")+'<div class="section-title">Feel</div>'+prefToggle("haptics","sparkle","Haptics","Little taps when you press things")+prefToggle("motion","sparkle","Animations","Subtle motion between screens")+prefToggle("petMotion","paw","Pet animations","Let your pet bounce next to your avatar")+'<div class="section-title">Calls</div>'+(window.RelayNative?.ringerEnabled?settingRow("toggle-ringer","bell","Ring when Relay is closed",window.RelayNative.ringerEnabled()?"On · calls show up like phone calls":"Off · calls only ring inside the app"):'<div class="notice">'+icon("bell",true)+' On iPhone, keep Relay open to receive calls. A call keeps going if you briefly switch apps, but iOS may pause it.</div>')+'<div class="section-title">Privacy & safety</div><div class="notice">'+icon("lock",true)+' Private accounts are enforced by the server. Only accepted friends can start messages and calls. Group invites require acceptance.</div>'+settingRow("blocked","block","Blocked accounts","Review or unblock")+settingRow("report-app","flag","Report a problem","Send a safety report")+'<div class="section-title">About</div><p class="muted">Relay Social · 0.6.0 alpha. Messages use server access controls and HTTPS, not end-to-end encryption. Flicks are hidden after viewing, but anyone can still screenshot or film their screen.</p>'+settingRow("logout","logout","Sign out","")+'</div></div>';}
+function settingsScreen(){return '<div class="screen full">'+header("Settings","",true)+'<div class="content"><div class="row" style="padding:16px 0">'+avatar(state.me,"l")+'<div class="grow"><h2 style="margin:0">'+esc(display(state.me))+'</h2><span class="muted">@'+esc(state.me.username)+'</span></div></div><div class="section-title">Account</div>'+settingRow("edit-profile","edit","Edit profile","Change your display name")+settingRow("avatar-editor","smile","Customize avatar","Your original Relay character")+settingRow("text-security","shield","Text security","Manage encryption devices")+'<div class="section-title">Notifications</div>'+settingRow("toggle-chat-notifications","bell","Chat notifications",window.RelayNative?.chatNotificationsEnabled?(window.RelayNative.chatNotificationsEnabled()?"On · Android notifications":"Off"):(webNotificationsEnabled()?(webPushRegistered?"On · background push":"On · while Relay is running"):"Off · tap to allow"))+'<div class="plus-card"><span class="plus-badge">'+icon("sparkle")+'</span><span class="grow"><b>Relay+</b><small>Every extra, free for everyone. No subscription.</small></span></div><div class="section-title">Make it yours</div>'+prefChoice("launch","home","or hold any dock icon")+prefChoice("accent","palette")+prefChoice("base","moon")+settingRow("chat-style","image","Default chat background",(WALLS.find(w=>w[0]===prefs.chatBg)||["","Your photo"])[1])+prefChoice("bubble","chat")+prefChoice("textSize","type")+settingRow("avatar-pet","paw","Pet buddy",PET_NAMES[C.normalizeAvatar(state.me.avatar).pet]||"No pet")+'<div class="section-title">Chats</div>'+(window.RelayNative?.typingNotificationsEnabled?prefRowHtml("toggle-typing-notifications","","bell","Typing notifications","Get a notification when a friend starts typing",window.RelayNative.typingNotificationsEnabled()):prefToggle("typingNotifications","bell","Typing notifications","Notify when a friend starts typing"))+prefToggle("typingList","chat","Typing in your chat list","See who’s typing without opening the chat")+prefToggle("receipts","check","Read receipts","Show Sent / Read under your messages")+prefToggle("sparks","bolt","Spark counts","Show ⚡ streak days next to friends")+prefToggle("bestEmoji","smile","Friend emojis","Show the emojis you pick for friends")+prefToggle("rings","clock","Moments on Chats","Show friends’ Moments above your chats")+prefToggle("compact","users","Compact chat list","Fit more chats on screen")+prefToggle("enterSend","send","Enter to send","Shift + Enter makes a new line")+'<div class="section-title">Camera</div>'+prefToggle("rearFirst","camera","Start on back camera","Open the camera facing away from you")+prefToggle("mirrorSave","flip","Mirror selfies","Save front camera shots the way you see them")+'<div class="section-title">Feel</div>'+prefToggle("haptics","sparkle","Haptics","Little taps when you press things")+prefToggle("motion","sparkle","Animations","Subtle motion between screens")+prefToggle("petMotion","paw","Pet animations","Let your pet bounce next to your avatar")+'<div class="section-title">Calls</div>'+(window.RelayNative?.ringerEnabled?settingRow("toggle-ringer","bell","Ring when Relay is closed",window.RelayNative.ringerEnabled()?"On · calls show up like phone calls":"Off · calls only ring inside the app"):'<div class="notice">'+icon("bell",true)+' On iPhone, keep Relay open to receive calls. A call keeps going if you briefly switch apps, but iOS may pause it.</div>')+'<div class="section-title">Privacy & safety</div><div class="notice">'+icon("lock",true)+' Private accounts are enforced by the server. Only accepted friends can start messages and calls. Group invites require acceptance.</div>'+settingRow("blocked","block","Blocked accounts","Review or unblock")+settingRow("report-app","flag","Report a problem","Send a safety report")+'<div class="section-title">About</div><p class="muted">Relay Social · 0.6.0 alpha. Messages use server access controls and HTTPS, not end-to-end encryption. Flicks are hidden after viewing, but anyone can still screenshot or film their screen.</p>'+settingRow("logout","logout","Sign out","")+'</div></div>';}
 const palettes={skin:["#ffe0c7","#f4d4b3","#e5b28b","#c68e6a","#a66847","#8d5a3b","#70452e","#4b3026"],hair:["#17151a","#332424","#5a3a22","#704434","#a45e39","#d7b884","#f1e3c3","#c0c0c8","#ff6a3d","#ff3d8b","#7c4dff","#3c8cff","#2fe07f"],eyeColor:["#2b222b","#5a3a22","#3c6cf0","#2f8f5f","#8a6a3a","#6b6f7a"],shirt:["#ff6a3d","#ff3d8b","#7c4dff","#3c8cff","#2fe07f","#ffc93c","#f4eee6","#32303d","#a68df2","#85cbb1"],background:["#ff8a65","#ff3d8b","#7c4dff","#3c8cff","#2f6f62","#ffc93c","#594674","#30293e","#a5573a","#2d3d6b"],petColor:["#ffb547","#ff8a65","#ff6a3d","#ff8fab","#c9a4ff","#7cc4ff","#5ee0a8","#8bd450","#e9e4dc","#8a6a52","#5b5b66","#2b2b30"],hatColor:["#ff6a3d","#ff3d8b","#7c4dff","#3c8cff","#2fe07f","#ffc93c","#f4eee6","#17151a"]};
 function avatarScreen(){
  const d=state.avatarDraft,O=C.AV_OPTIONS,sel=state.avatarSection;
@@ -399,7 +534,7 @@ function avatarScreen(){
 function cameraScreen(){const urgent=[...state.sparks.values()].find(x=>x.ends_soon),uc=urgent&&state.conversations.find(c=>c.id===urgent.conversation_id);const target=state.quickTarget&&state.conversations.find(c=>c.id===state.quickTarget);return '<div class="screen camera-screen cam2"><div class="camera-preview"><video id="camera-video" class="'+(state.facing==="user"?"mirror":"")+'" autoplay playsinline muted></video><div id="camera-message" class="camera-msg">Opening camera…</div></div><header class="cam-top">'+btn("tab","Close camera","x","gbtn","chats")+'<span class="grow"></span>'+(target?'<span class="to-pill">To: '+esc(titleFor(target))+'</span>':"")+'</header><div class="tool-rail">'+btn("flip-camera","Switch camera","flip","flat")+btn("camera-gallery","Gallery","image","flat")+'</div><div class="cam-bottom">'+(uc?'<div class="nudge">⚡ Your Spark with '+esc(titleFor(uc))+' ends today</div>':"")+'<button class="shutter-big" aria-label="Tap for photo, hold for video"><span></span></button><div class="cam-hint" id="cam-hint">Tap for photo · hold for video</div></div>'+nav()+'</div>';}
 async function startCamera(){
  if(!navigator.mediaDevices?.getUserMedia){$("camera-message").textContent="This device doesn't support camera capture. Use Gallery.";return;}
- try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:state.facing},audio:false});if(state.tab!=="camera"||state.view){s.getTracks().forEach(t=>t.stop());return;}state.mediaStream=s;const v=$("camera-video");if(v){v.srcObject=s;await v.play().catch(()=>{});$("camera-message")?.remove();}}
+ try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:state.facing},width:{ideal:720},height:{ideal:1280},aspectRatio:{ideal:9/16},frameRate:{ideal:30}},audio:false});if(state.tab!=="camera"||state.view){s.getTracks().forEach(t=>t.stop());return;}state.mediaStream=s;const v=$("camera-video");if(v){v.srcObject=s;await v.play().catch(()=>{});if(v.videoWidth)$("camera-message")?.remove();else v.addEventListener("loadeddata",()=>$("camera-message")?.remove(),{once:true});}}
  catch(e){const n=$("camera-message");if(n)n.textContent="Camera permission unavailable. Use Gallery or allow camera access.";}
 }
 function stopCamera(){if(state.recorder?.state==="recording")state.recorder.stop();state.recorder=null;state.mediaStream?.getTracks().forEach(t=>t.stop());state.mediaStream=null;}
@@ -408,7 +543,7 @@ async function capture(){if(!state.mediaStream)throw new Error("Camera is unavai
  if(state.recorder?.state==="recording"){state.recorder.stop();return;}
  if(!globalThis.MediaRecorder)throw new Error("Video recording isn't supported by this WebView.");
  const mic=await navigator.mediaDevices.getUserMedia({audio:true,video:false});let videoTracks=state.mediaStream.getVideoTracks(),mirrorTimer=null;if(state.facing==="user"&&prefs.mirrorSave){const v=$("camera-video"),cv=document.createElement("canvas"),sc=Math.min(1,1280/(v.videoWidth||1280));cv.width=(v.videoWidth||1280)*sc;cv.height=(v.videoHeight||720)*sc;const g=cv.getContext("2d");g.translate(cv.width,0);g.scale(-1,1);const draw=()=>g.drawImage(v,0,0,cv.width,cv.height);draw();mirrorTimer=setInterval(draw,33);videoTracks=cv.captureStream(30).getVideoTracks();}const stream=new MediaStream([...videoTracks,...mic.getAudioTracks()]);const mime=supportedMime("video");const chunks=[];const recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);state.recorder=recorder;recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};recorder.onstop=()=>{clearInterval(mirrorTimer);if(mirrorTimer)videoTracks.forEach(t=>t.stop());mic.getTracks().forEach(t=>t.stop());if(state.recorder!==recorder)return;state.recorder=null;const blob=new Blob(chunks,{type:C.cleanMime(recorder.mimeType)||"video/webm"});showShare(blob);};recorder.start();document.querySelector(".shutter")?.classList.add("recording");setTimeout(()=>{if(recorder.state==="recording")recorder.stop();},20000);
- }else{const v=$("camera-video");if(!v?.videoWidth)throw new Error("Camera is still starting.");const canvas=document.createElement("canvas");const scale=Math.min(1,1600/v.videoWidth);canvas.width=v.videoWidth*scale;canvas.height=v.videoHeight*scale;const g=canvas.getContext("2d");if(state.facing==="user"&&prefs.mirrorSave){g.translate(canvas.width,0);g.scale(-1,1);}g.drawImage(v,0,0,canvas.width,canvas.height);const blob=await new Promise(r=>canvas.toBlob(r,"image/jpeg",.88));if(!blob)throw new Error("Photo capture failed.");showShare(blob);}}
+ }else{const v=$("camera-video");if(!v?.videoWidth)throw new Error("Camera is still starting.");const canvas=document.createElement("canvas");const scale=Math.min(1,1440/Math.max(v.videoWidth,v.videoHeight));canvas.width=v.videoWidth*scale;canvas.height=v.videoHeight*scale;const g=canvas.getContext("2d");if(state.facing==="user"&&prefs.mirrorSave){g.translate(canvas.width,0);g.scale(-1,1);}g.drawImage(v,0,0,canvas.width,canvas.height);const blob=await new Promise(r=>canvas.toBlob(r,"image/jpeg",.84));if(!blob)throw new Error("Photo capture failed.");showShare(blob);}}
 let attachmentUrl=null;
 function clearAttachment(){if(attachmentUrl)URL.revokeObjectURL(attachmentUrl);attachmentUrl=null;state.attachment=null;}
 function attachmentHtml(file){if(attachmentUrl)URL.revokeObjectURL(attachmentUrl);attachmentUrl=URL.createObjectURL(file);const k=C.cleanMime(file.type).split("/")[0];return k==="image"?'<img class="attachment-preview" src="'+attachmentUrl+'" alt="Photo preview">':k==="video"?'<video class="attachment-preview" src="'+attachmentUrl+'" controls playsinline></video>':'<audio src="'+attachmentUrl+'" controls></audio>';}
@@ -428,12 +563,24 @@ function callScreen(){const c=state.conversations.find(c=>c.id===callsController
 function updateCallTile(id,stream,status){if(state.view!=="call")return;let tile=document.querySelector('[data-peer="'+id+'"]');if(!tile&&$("call-grid")){$("call-grid").insertAdjacentHTML("beforeend",callTile(id,display(profile(id))));tile=document.querySelector('[data-peer="'+id+'"]');}if(!tile)return;const v=tile.querySelector("video");if(v&&v.srcObject!==stream)v.srcObject=stream;tile.classList.toggle("video",Boolean(stream?.getVideoTracks().some(t=>t.enabled&&!t.muted)));if(v)v.play().catch(()=>{});if($("call-status")&&status==="connected")$("call-status").textContent="Connected";}
 const TAB_ORDER={chats:0,camera:1,moments:2};
 function screenKey(){return state.view==="chat"?"chat:"+state.chat?.id:state.view==="person"?"person:"+state.person?.id:state.view||state.tab;}
-function animateScreen(prev,next){const el=app.firstElementChild;if(!el||reduceMotion())return;const tabs=["chats","moments","camera","friends","profile"];
- const tab=tabs.includes(next)&&tabs.includes(prev);const frames=tab?[{opacity:0},{opacity:1}]:next.startsWith("chat:")||next==="share"||next==="settings"||next==="avatar"?[{opacity:.4,transform:"translateX(24px)"},{opacity:1,transform:"none"}]:[{opacity:0,transform:"translateY(8px)"},{opacity:1,transform:"none"}];
- el.animate(frames,{duration:tab?140:200,easing:"cubic-bezier(.2,.8,.2,1)"});}
-const reduceMotion=()=>window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+function animateScreen(prev,next){
+ const el=app.firstElementChild;if(!prev||!el||reduceMotion()||typeof el.animate!=="function")return;
+ const tabs=["chats","moments","camera","friends","profile"],isTab=tabs.includes(prev)&&tabs.includes(next);
+ if(isTab){
+  const direction=tabs.indexOf(next)>tabs.indexOf(prev)?1:-1;
+  const nodes=[...el.children].filter(n=>!/tabbar|camera-preview|cam-top|tool-rail|cam-bottom/.test(n.className||""));
+  for(const n of nodes)n.animate([{opacity:.35,transform:"translateX("+(direction*18)+"px) scale(.985)"},{opacity:1,transform:"none"}],{duration:235,easing:"cubic-bezier(.16,1,.3,1)"});
+  if(next==="camera")el.querySelector(".camera-preview")?.animate([{opacity:0},{opacity:1}],{duration:220});
+ }else{
+  const frames=next.startsWith("chat:")||["share","settings","avatar"].includes(next)?[{opacity:.4,transform:"translateX(24px)"},{opacity:1,transform:"none"}]:[{opacity:.3,transform:"translateY(10px)"},{opacity:1,transform:"none"}];
+  el.animate(frames,{duration:225,easing:"cubic-bezier(.16,1,.3,1)"});
+ }
+}
+const reduceMotion=()=>!prefs.motion||window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 function flyToInbox(url){if(url)URL.revokeObjectURL(url);}
+function syncNativeBack(){try{window.RelayNative?.setCanGoBack?.(!!(state.modal||state.view||viewer||state.tab!=="chats"||(!state.me&&state.authStage==="form")),!reduceMotion());}catch{}}
 function render(){
+ syncNativeBack();
  if(state.view!=="chat"){stopTyping();keyboardPinTimers.forEach(clearTimeout);keyboardPinTimers=[];keyboardPinUntil=0;document.documentElement.style.removeProperty("--chat-viewport-height");}
  if(!state.me){authScreen();return;}
  const key=screenKey(),prevKey=state.screenKey;state.screenKey=key;
@@ -452,9 +599,9 @@ function renderInner(){
  else{app.innerHTML=state.tab==="friends"?friendsScreen():state.tab==="moments"?momentsScreen():state.tab==="profile"?profileScreen():chatHome();hydrate();if(state.tab==="profile"&&state.myPhotos==null&&!state.loadingPhotos){state.loadingPhotos=true;loadMyPhotos().finally(()=>{state.loadingPhotos=false;});}}
 }
 function selectTab(tab){if(callsController.active)return;stopTyping();if(tab!==state.tab)hap("tick");cancelVoice();hideSheet();if(tab!=="camera")stopCamera();if(state.attachment)clearAttachment();state.quickTarget=null;state.view="";state.tab=tab;render();}
-function stopSession(){sharedWall=null;wallSeq++;stopTyping();clearInterval(typingInterval);noticeIds.clear();noticeReady=false;state.myPhotos=null;state.person=null;cancelVoice();clearInterval(state.poll);stopCamera();clearAttachment();state.me=null;state.chat=null;state.view="";state.tab=launchTab();state.authStage="welcome";hideSheet();if(callsController.active)void callsController.leave(false);}
+function stopSession(){webPushRegistered=false;textDevice=null;textDeviceJob=null;textDeviceUser=null;textPolicy=null;pendingTrust=null;legacyHistory=false;replyDraft=null;messageReactions=[];pinnedMessage=null;sharedWall=null;wallSeq++;stopTyping();clearInterval(typingInterval);noticeIds.clear();noticeReady=false;typingNoticeSeen.clear();typingNoticeAt=0;state.myPhotos=null;state.person=null;cancelVoice();clearInterval(state.poll);stopCamera();clearAttachment();state.me=null;state.chat=null;state.view="";state.tab=launchTab();state.authStage="welcome";hideSheet();if(callsController.active)void callsController.leave(false);}
 async function boot(){if(api.restore()){try{await api.user();await loadHome(true);render();poll();void handleNativeCall();void handleNativeChat();return;}catch(e){if(!String(e.message).includes("connect"))api.clear();else toast(e.message);}}authScreen();}
-function back(){stopTyping();cancelVoice();if(state.modal){hideSheet();return true;}if(state.view==="call"){if(confirm("Leave this call?"))void callsController.leave();return true;}if(state.view==="avatar"){state.view=state.avatarReturn||"";state.avatarReturn=null;render();return true;}if(state.view==="update"){if(state.updateStage==="ready"||state.updateStage==="permission"||state.updateStage==="error")state.updateDismissed=true;state.view=state.updateReturn?.view||"";state.chat=state.updateReturn?.chat||state.chat;state.updateReturn=null;render();return true;}if(state.view==="person"){state.view=state.personReturn?.view||"";state.chat=state.personReturn?.chat||state.chat;state.personReturn=null;state.person=null;render();return true;}if(state.view==="share"){clearAttachment();state.view="";state.tab="camera";render();return true;}if(!state.me&&state.authStage==="form"){state.authStage="welcome";authScreen();return true;}if(state.view){state.view="";state.chat=null;render();return true;}if(state.tab!=="chats"){selectTab("chats");return true;}return false;}
+function back(){stopTyping();cancelVoice();if(viewer){closeViewer();syncNativeBack();return true;}if(state.modal){hideSheet();return true;}if(state.view==="call"){if(confirm("Leave this call?"))void callsController.leave();return true;}if(state.view==="avatar"){state.view=state.avatarReturn||"";state.avatarReturn=null;render();return true;}if(state.view==="update"){if(state.updateStage==="ready"||state.updateStage==="permission"||state.updateStage==="error")state.updateDismissed=true;state.view=state.updateReturn?.view||"";state.chat=state.updateReturn?.chat||state.chat;state.updateReturn=null;render();return true;}if(state.view==="person"){state.view=state.personReturn?.view||"";state.chat=state.personReturn?.chat||state.chat;state.personReturn=null;state.person=null;render();return true;}if(state.view==="share"){clearAttachment();state.view="";state.tab="camera";render();return true;}if(!state.me&&state.authStage==="form"){state.authStage="welcome";authScreen();return true;}if(state.view){state.view="";state.chat=null;render();return true;}if(state.tab!=="chats"){selectTab("chats");return true;}return false;}
 window.RelayBack=back;
 async function handleNativeChat(){
  try{if(!uid())return;const cid=window.RelayNative?.takePendingChat?.();if(!cid||!C.validUUID(cid))return;await loadHome();await openChat(cid);}catch(e){err(e);}
@@ -501,10 +648,10 @@ function wireShutter(){const sh=app.querySelector(".shutter-big");if(!sh)return;
  sh.addEventListener("pointerup",up);sh.addEventListener("pointercancel",()=>{sh.classList.remove("down");if(timer)clearTimeout(timer);timer=null;if(held&&state.recorder?.state==="recording")state.recorder.stop();held=false;});}
 let lastTap={x:innerWidth/2,y:innerHeight/2};document.addEventListener("pointerdown",e=>{lastTap={x:e.clientX,y:e.clientY};},true);
 let viewer=null;
-function closeViewer(){if(!viewer)return;const v=viewer;viewer=null;clearTimeout(v.timer);v.el.querySelector("video")?.pause();const done=()=>{v.el.remove();v.onClose?.();};if(reduceMotion())done();else v.el.animate([{opacity:1},{opacity:0}],{duration:140,easing:"ease-in"}).onfinish=done;}
+function closeViewer(){if(!viewer)return;const v=viewer;viewer=null;syncNativeBack();clearTimeout(v.timer);v.el.querySelector("video")?.pause();const done=()=>{v.el.remove();v.onClose?.();};if(reduceMotion())done();else v.el.animate([{opacity:1},{opacity:0}],{duration:140,easing:"ease-in"}).onfinish=done;}
 async function showViewer({path,kind,body,who,sub,ring,onOpen,onClose,reply}){
  closeViewer();const el=document.createElement("div");el.className="viewer";el.innerHTML='<div class="viewer-media"><div class="media-placeholder">Loading…</div></div>'+(body?'<div class="viewer-caption">'+esc(body)+'</div>':"")+'<div class="viewer-top"><span class="vring"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24" class="vr-bg"/><circle cx="26" cy="26" r="24" class="vr-fg"/></svg>'+avatar(who,"s")+'</span><span class="grow"><b>'+esc(display(who))+'</b><small>'+sub+'</small></span><button class="iconbtn glassbtn" data-viewer="close" aria-label="Close">'+icon("x")+'</button></div>'+(reply?'<div class="viewer-react">'+["😂","😍","😮","😢","❤️"].map(e=>'<button data-viewer="react" data-emoji="'+e+'">'+e+'</button>').join("")+'</div><form class="viewer-reply"><input maxlength="1000" placeholder="Reply to '+esc(display(who))+'…"><button class="iconbtn primary round" data-viewer="flick" type="button" aria-label="Flick back">'+icon("camera")+'</button></form>':"")+'';
- document.body.appendChild(el);viewer={el,onClose};
+ document.body.appendChild(el);viewer={el,onClose};syncNativeBack();
  if(!reduceMotion())el.animate([{opacity:0,transform:"scale(.98)"},{opacity:1,transform:"none"}],{duration:160,easing:"ease-out"});
  const me=viewer;
  el.addEventListener("click",async e=>{const t=e.target.closest("[data-viewer]");if(!t){if(!e.target.closest("form"))closeViewer();return;}const a=t.dataset.viewer;if(a==="close")closeViewer();else if(a==="react"){hap("tick");t.animate([{transform:"scale(1)"},{transform:"scale(1.25)"},{transform:"scale(1)"}],{duration:220});try{await reply?.(t.dataset.emoji);toast("Sent "+t.dataset.emoji);}catch(x){err(x);}}else if(a==="flick"){closeViewer();reply?.flick?.();}});
@@ -547,7 +694,7 @@ function friendOptions(id){const p=profile(id);if(!p)return;const f=state.friend
 async function refreshAndRender(){await loadHome(true);render();}
 document.addEventListener("change",e=>{if(e.target.matches("[data-share]")){if(e.target.checked)state.shareTargets.add(e.target.dataset.share);else state.shareTargets.delete(e.target.dataset.share);}if(e.target.id==="share-moment")state.shareMoment=e.target.checked;if(e.target.matches("[data-share],#share-moment"))hap("tick");if(state.view==="share"&&(e.target.matches("[data-share]")||e.target.id==="share-moment")){const sc=app.querySelector(".share-sheet")?.scrollTop||0;render();const sh=app.querySelector(".share-sheet");if(sh)sh.scrollTop=sc;}});
 document.addEventListener("submit",e=>{
- const form=e.target;if(!["auth-form","friend-search","new-chat-form","message-form","post-form","comment-form","edit-profile-form","report-form","search-chat-form","nick-form"].includes(form.id))return;
+ const form=e.target;if(!["auth-form","friend-search","new-chat-form","message-form","post-form","comment-form","edit-profile-form","report-form","search-chat-form","nick-form","rename-group-form"].includes(form.id))return;
  e.preventDefault();const data=new FormData(form),submit=form.querySelector('[type="submit"]');busy(submit,async()=>{
   if(form.id==="auth-form"){
    const username=String(data.get("username")).toLowerCase().trim(),password=String(data.get("password"));
@@ -559,7 +706,8 @@ document.addEventListener("submit",e=>{
   else if(form.id==="friend-search"){await peopleSearch(String(data.get("username")),true);}
   else if(form.id==="new-chat-form"){const ids=data.getAll("friend");if(!ids.length)throw new Error("Choose at least one friend.");const id=await api.rpc("create_chat",{p_users:ids,p_name:String(data.get("name"))});hideSheet();await loadHome();await openChat(id);}
   else if(form.id==="nick-form"){const cid=String(data.get("cid"));setChatPref(cid,"nick",String(data.get("nick")||"").trim());hap("confirm");hideSheet();refreshChatHead();if(!state.view)render();toast("Nickname saved");}
-  else if(form.id==="message-form"){const text=String(data.get("message")).trim();if(!text)return;hap("tap");stopTyping();await sendMessage(text);if($("message-input"))$("message-input").value="";}
+  else if(form.id==="rename-group-form"){const c=state.chat;await api.rpc("rename_relay_group",{p_conversation:c.id,p_name:String(data.get("name")).trim()});await loadHome(true);state.chat=state.conversations.find(x=>x.id===c.id)||c;hideSheet();refreshChatHead();}
+  else if(form.id==="message-form"){if(legacyHistory)return;const text=String(data.get("message")).trim();if(!text)return;hap("tap");stopTyping();await sendMessage(text);if($("message-input"))$("message-input").value="";}
   else if(form.id==="post-form"){await postMedia(String(data.get("body")),String(data.get("kind")),state.attachment);clearAttachment();hideSheet();state.view="";state.tab="moments";await refreshAndRender();}
   else if(form.id==="comment-form"){await api.insert("comments",{post_id:state.activePost.id,author_id:uid(),body:String(data.get("body")).trim()});await openPost(state.activePost.id);}
   else if(form.id==="edit-profile-form"){const bio=String(data.get("bio")||"").trim();try{await api.patch("profiles",{id:"eq."+uid()},{display_name:String(data.get("display_name")).trim(),bio});}catch(e){if(!/bio/i.test(String(e.message)))throw e;await api.patch("profiles",{id:"eq."+uid()},{display_name:String(data.get("display_name")).trim()});toast("Bios need the latest database update (migration 0008).");}hideSheet();await refreshAndRender();}
@@ -584,8 +732,20 @@ document.addEventListener("click",e=>{
  if(a==="toggle-chat-notifications"){void toggleChatNotifications();return;}if(a==="settings"){state.view="settings";render();return;}
  if(a==="edit-profile"){sheet("Edit profile",'<form id="edit-profile-form"><div class="fieldlabel">Name</div><label class="field"><input name="display_name" required maxlength="40" value="'+esc(state.me.display_name)+'"></label><div class="fieldlabel">Bio</div><label class="field"><textarea name="bio" maxlength="150" rows="3" placeholder="Say something about you">'+esc(state.me.bio||"")+'</textarea></label><button class="btn full" style="margin-top:15px">Save</button></form>',"edit-profile");return;}
  if(a==="blocked"){sheet("Blocked accounts",state.blocks.map(x=>'<div class="user-row"><div class="grow"><b>@'+esc(x.blocked_username)+'</b></div><button class="btn secondary inline" data-action="unblock" data-id="'+x.blocked+'">Unblock</button></div>').join("")||'<div class="muted">No blocked accounts.</div>',"blocks");return;}
- if(a==="chat-options"){const c=state.chat,other=state.members.find(m=>m.conversation_id===c.id&&m.user_id!==uid());sheet(titleFor(c),c.kind==="group"?'<p class="muted">Group members</p>'+state.members.filter(m=>m.conversation_id===c.id).map(m=>'<div class="user-row">'+avatar(profile(m.user_id))+'<span class="grow">'+esc(display(profile(m.user_id)))+'</span><span class="muted">'+esc(m.status)+'</span></div>').join("")+'<button class="btn secondary full" data-action="pin-group" data-id="'+c.id+'" style="margin-top:12px">'+(pinnedGroup()===c.id?"Unpin group":"Pin group")+'</button><button class="btn danger full" data-action="leave-group" data-id="'+c.id+'" style="margin-top:14px">Leave group</button>': '<button class="settings-row" data-action="friend-profile" data-id="'+esc(other?.user_id)+'">'+icon("user")+' View friend</button>',"chat-options");return;}
- if(a==="message-options"){const m=state.messages.find(x=>x.id===id);if(m)sheet("Message",m.sender_id===uid()?'<button class="btn danger full" data-action="delete-message" data-id="'+id+'">Delete my message</button>':'<button class="settings-row" data-action="report-message" data-id="'+id+'">'+icon("flag")+' Report message</button><button class="settings-row" data-action="block-user" data-id="'+m.sender_id+'">'+icon("block")+' Block sender</button>',"message-options");return;}
+ if(a==="rename-group"){const c=state.chat;if(c?.kind!=="group"||c.owner!==uid())return;sheet("Rename group",'<form id="rename-group-form"><label class="field"><input name="name" maxlength="64" value="'+esc(c.name)+'" required></label><button class="btn full" type="submit">Save name</button></form>');return;}
+ if(a==="chat-options"){const c=state.chat,other=state.members.find(m=>m.conversation_id===c.id&&m.user_id!==uid());sheet(titleFor(c),c.kind==="group"?((c.owner===uid()?'<button class="settings-row" data-action="rename-group">'+icon("edit")+' Rename group</button>':"")+'<p class="muted">Group members</p>')+state.members.filter(m=>m.conversation_id===c.id).map(m=>'<div class="user-row">'+avatar(profile(m.user_id))+'<span class="grow">'+esc(display(profile(m.user_id)))+'</span><span class="muted">'+esc(m.user_id===c.owner?"Owner":m.status==="accepted"?"Member":m.status)+'</span></div>').join("")+'<button class="btn secondary full" data-action="pin-group" data-id="'+c.id+'" style="margin-top:12px">'+(pinnedGroup()===c.id?"Unpin group":"Pin group")+'</button><button class="btn danger full" data-action="leave-group" data-id="'+c.id+'" style="margin-top:14px">Leave group</button>': '<button class="settings-row" data-action="friend-profile" data-id="'+esc(other?.user_id)+'">'+icon("user")+' View friend</button>',"chat-options");return;}
+ if(a==="legacy-history"){legacyHistory=!legacyHistory;stopTyping();render();return;}
+ if(a==="text-security"){busy(b,securitySheet);return;}
+ if(a==="revoke-text-device"){busy(b,async()=>{await api.rpc("revoke_text_device",{p_id:id});await securitySheet();toast("Device removed from future encrypted texts");});return;}
+ if(a==="approve-device-change"){const p=pendingTrust;if(!p||p.owner!==uid()||p.cid!==state.chat?.id)return;busy(b,async()=>{await textDirectory(p.cid,{approve:p.fingerprint});pendingTrust=null;hideSheet();await loadChat(true);toast("New devices trusted. Send your message again.");});return;}
+ if(a==="jump-msg"){jumpMessage(id);return;}
+ if(a==="cancel-reply"){replyDraft=null;if($("reply-draft"))$("reply-draft").innerHTML="";return;}
+ if(a==="reply-message"){const m=state.messages.find(x=>x.id===id);if(!m||legacyHistory)return;replyDraft=m;hideSheet();if($("reply-draft"))$("reply-draft").innerHTML=replyBar();$("message-input")?.focus();return;}
+ if(a==="react-message"){const [mid,emoji]=id.split("|");if(legacyHistory||!MESSAGE_EMOJIS.includes(emoji)||!state.messages.some(m=>m.id===mid))return;busy(b,async()=>{const old=messageReactions.find(r=>r.message_id===mid&&r.user_id===uid());if(old?.emoji===emoji)await api.delete("message_reactions",{message_id:"eq."+mid,user_id:"eq."+uid()});else await api.insert("message_reactions",{message_id:mid,user_id:uid(),emoji},{upsert:true,conflict:"message_id,user_id",returning:false});hideSheet();await loadChat(true);});return;}
+ if(a==="pin-message"){if(legacyHistory||!state.messages.some(m=>m.id===id))return;busy(b,async()=>{await api.insert("chat_pins",{conversation_id:state.chat.id,message_id:id,pinned_by:uid()},{upsert:true,conflict:"conversation_id",returning:false});hideSheet();await loadChat(true);});return;}
+ if(a==="unpin-message"){busy(b,async()=>{await api.delete("chat_pins",{conversation_id:"eq."+state.chat.id});await loadChat(true);});return;}
+ if(a==="message-options"){const m=state.messages.find(x=>x.id===id);if(!m)return;const mod=m.sender_id===uid()?(legacyHistory?"":'<button class="btn danger full" data-action="delete-message" data-id="'+id+'">Delete my message</button>'):'<button class="settings-row" data-action="report-message" data-id="'+id+'">'+icon("flag")+' Report message</button><button class="settings-row" data-action="block-user" data-id="'+m.sender_id+'">'+icon("block")+' Block sender</button>';
+  sheet("Message",(!legacyHistory?'<div class="emoji-row">'+MESSAGE_EMOJIS.map(e=>'<button class="emo" data-action="react-message" data-id="'+esc(id+"|"+e)+'">'+e+'</button>').join("")+'</div><button class="settings-row" data-action="reply-message" data-id="'+id+'">'+icon("chat")+' Reply</button><button class="settings-row" data-action="pin-message" data-id="'+id+'">'+icon("pin")+' Pin in chat</button>':"")+mod,"message-options");return;}
  if(a==="post-options"){const p=state.posts.find(x=>x.id===id);if(p)sheet("Post options",p.author_id===uid()?'<button class="btn danger full" data-action="delete-post" data-id="'+id+'">Delete my post</button>':'<button class="settings-row" data-action="report-post" data-id="'+id+'">'+icon("flag")+' Report post</button><button class="settings-row" data-action="block-user" data-id="'+p.author_id+'">'+icon("block")+' Block author</button>',"post-options");return;}
  if(a==="report-message"||a==="report-post"||a==="report-user"){reportSheet(a.slice(7),id);return;}if(a==="report-app"){reportSheet("user",uid());return;}
  if(a==="attach-chat"){openPicker("chat");return;}if(a==="post-attach"){openPicker("post");return;}if(a==="camera-gallery"){openPicker("camera");return;}
@@ -622,7 +782,7 @@ document.addEventListener("click",e=>{
    case "leave-call":await callsController.leave();break;
    case "toggle-ringer":{const on=!window.RelayNative.ringerEnabled();window.RelayNative.setRinger(on);toast(on?"Relay will ring even when closed.":"Background ringing is off.");render();break;}
    case "speaker-call":callsController.setSpeaker(!callsController.speaker);render();break;
-   case "logout":if(confirm("Sign out of Relay?")){if(callsController.active)await callsController.leave();await api.logout();stopSession();authScreen();}break;
+   case "logout":if(confirm("Sign out of Relay?")){if(callsController.active)await callsController.leave();await removeWebPush();await api.logout();stopSession();authScreen();}break;
   }
  });
 });

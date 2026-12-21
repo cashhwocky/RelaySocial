@@ -56,6 +56,8 @@ posts=[dict(id=uid(201),author_id=uid(2),kind='moment',body='golden hour hits di
 friends=[dict(id=uid(30+n),requester=uid(1),recipient=uid(n),status='accepted',created_at=time(1000)) for n in range(2,6)]
 data={'profiles':people,'friendships':friends,'blocks':[],'conversations':chats,'conversation_members':members,'posts':posts,'reactions':[dict(post_id=uid(201),user_id=uid(3))],'calls':[],'call_members':[],'comments':[]}
 walls={}
+security_enabled=False
+devices={}
 session=dict(access_token='fixture-token',refresh_token='fixture-refresh',expires_in=3600,expires_at=int(datetime.now().timestamp())+3600,user={'id':uid(1)})
 def intercept(route):
     req=route.request
@@ -80,6 +82,15 @@ def intercept(route):
         uidq=json.loads(req.post_data or '{}').get('p_user'); x=next((x for x in people if x['id']==uidq),None)
         value=dict(x,bio='matcha addict 🍵 · film photos · DM for playlists',friends=128,photos=[dict(id=uid(400+i),media_path=f'profile/x/{i}.png',created_at=time(60*i)) for i in range(1,7)]) if x else None
     elif p=='/rest/v1/rpc/my_sparks': value=[dict(conversation_id=chats[0]['id'],days=87,ends_soon=False),dict(conversation_id=chats[3]['id'],days=3,ends_soon=True)]
+    elif p=='/rest/v1/rpc/register_text_device':
+        b=json.loads(req.post_data or '{}')
+        devices[b['p_id']]=dict(id=b['p_id'],user_id=uid(1),public_key=b['p_public_key'],label=b['p_label'],revoked_at=None)
+        value=None
+    elif p.endswith('/relay_text_policy'): value=[dict(required=True,cutover_at=time(0))] if security_enabled else []
+    elif p.endswith('/relay_text_devices'):
+        value=list(devices.values())
+        if 'user_id' in q and q['user_id'][0].startswith('in.('):
+            ids=q['user_id'][0][4:-1].split(',');value=[d for d in value if d['user_id'] in ids]
     elif p=='/rest/v1/rpc/set_chat_background':
         b=json.loads(req.post_data); cid=b['p_conversation']
         walls[cid]=dict(conversation_id=cid,background=b['p_background'],media_path=b.get('p_media_path'),updated_by=uid(1))
@@ -89,6 +100,11 @@ def intercept(route):
         value=[walls[cid]] if cid in walls else []
     elif p.startswith('/rest/v1/rpc/'): value=None
     elif p.endswith('/messages'):
+        if req.method=='POST':
+            row=json.loads(req.post_data or '{}')
+            row['created_at']=time(0)
+            messages.append(row)
+            route.fulfill(status=201,headers=headers,content_type='application/json',body=json.dumps([row]));return
         rows=messages
         if q.get('conversation_id',[''])[0].startswith('eq.'): rows=[m for m in rows if m['conversation_id']==q['conversation_id'][0][3:]]
         value=sorted(rows,key=lambda m:m['created_at'],reverse=True)
@@ -98,6 +114,7 @@ def intercept(route):
     else:
         value=data.get(p.rsplit('/',1)[-1],[])
         if p.endswith('/profiles') and 'id' in q: value=[x for x in value if x['id']==q['id'][0][3:]]
+        if p.endswith('/conversation_members') and 'conversation_id' in q: value=[x for x in value if x['conversation_id']==q['conversation_id'][0][3:]]
     route.fulfill(status=200,headers=headers,content_type='application/json',body=json.dumps(value))
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH') or None,headless=True,args=['--no-sandbox'])
@@ -220,6 +237,24 @@ with sync_playwright() as p:
     page.evaluate("document.querySelector('.plus-card').scrollIntoView({block:'start'});window.scrollBy(0,-20)")
     page.wait_for_timeout(400)
     page.screenshot(path=str(OUT/'14-relay-plus.png'))
+    # Exercise actual browser WebCrypto and IndexedDB after the normal interface captures.
+    security_enabled=True
+    page.reload()
+    page.wait_for_selector('.screen.home')
+    peer=page.evaluate("""async user=>{window.fixturePeer=await RelayTextCrypto.makeDevice(user);
+      const d=window.fixturePeer;return {id:d.id,user_id:d.user_id,public_key:d.public_key,label:'Fixture peer',revoked_at:null}}""",uid(2))
+    devices[peer['id']]=peer
+    page.locator('.hot2.flick').first.click()
+    page.wait_for_selector('.text-security-bar')
+    page.locator('#message-input').fill('fixture encrypted hello')
+    page.locator('#message-form button[type=submit]').click()
+    page.wait_for_function("document.querySelector('#message-list')?.textContent.includes('fixture encrypted hello')",timeout=20000)
+    sent=next(m for m in reversed(messages) if m.get('e2ee'))
+    assert sent['body']=='Encrypted message' and 'fixture encrypted hello' not in json.dumps(sent)
+    sender=devices[sent['e2ee_sender']]
+    decoded=page.evaluate("async ([m,s])=>RelayTextCrypto.openText(m,m.e2ee,window.fixturePeer,s)",[sent,sender])
+    assert decoded=='fixture encrypted hello'
+    page.screenshot(path=str(OUT/'17-encrypted-chat.png'))
     browser.close()
 print('Captured screenshots:', ', '.join(x.name for x in sorted(OUT.glob('*.png'))))
 

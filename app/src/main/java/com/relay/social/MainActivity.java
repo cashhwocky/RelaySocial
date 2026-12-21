@@ -219,8 +219,35 @@ public final class MainActivity extends Activity {
             pendingFile.onReceiveValue(values);pendingFile=null;
         }
     }
+    private android.window.OnBackInvokedCallback registeredBack;
+    private boolean backMotion=true;
+    private void resetBackProgress(){if(web!=null){web.setTranslationX(0f);web.setScaleX(1f);web.setScaleY(1f);}}
+    private void setPredictiveBack(boolean canGoBack,boolean motion){
+        backMotion=motion;
+        if(Build.VERSION.SDK_INT<33)return;
+        if(!canGoBack){if(registeredBack!=null){getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(registeredBack);registeredBack=null;}resetBackProgress();return;}
+        if(registeredBack!=null)return;
+        if(Build.VERSION.SDK_INT>=34){
+            registeredBack=new android.window.OnBackAnimationCallback(){
+                @Override public void onBackStarted(android.window.BackEvent event){resetBackProgress();}
+                @Override public void onBackProgressed(android.window.BackEvent event){
+                    if(!backMotion||web==null)return;
+                    float progress=Math.max(0f,Math.min(1f,event.getProgress()));
+                    float direction=event.getSwipeEdge()==android.window.BackEvent.EDGE_LEFT?1f:-1f;
+                    web.setTranslationX(direction*progress*web.getWidth()*.11f);
+                    web.setScaleX(1f-progress*.055f);web.setScaleY(1f-progress*.055f);
+                }
+                @Override public void onBackCancelled(){
+                    if(web!=null)web.animate().translationX(0f).scaleX(1f).scaleY(1f).setDuration(140).start();
+                }
+                @Override public void onBackInvoked(){resetBackProgress();onBackPressed();}
+            };
+        }else registeredBack=()->onBackPressed();
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,registeredBack);
+    }
     @Override public void onBackPressed(){if(web!=null)web.evaluateJavascript("window.RelayBack ? window.RelayBack() : false",value->{if("false".equals(value))finish();});else finish();}
     @Override protected void onDestroy(){
+        if(Build.VERSION.SDK_INT>=33&&registeredBack!=null){getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(registeredBack);registeredBack=null;}
         if(pendingMedia!=null)pendingMedia.deny();
         if(pendingFile!=null)pendingFile.onReceiveValue(null);
         if(CallService.activity.get()==this){CallService.activity=new WeakReference<>(null);if(CallService.activeCallId!=null&&isFinishing()){CallService.leaveRemotely(this,CallService.activeCallId);CallService.stop(this);}}
@@ -229,6 +256,7 @@ public final class MainActivity extends Activity {
     }
     // Keystore-backed encrypted session (shared with the call services); never store passwords.
     private final class NativeSession {
+        @JavascriptInterface public void setCanGoBack(boolean canGoBack,boolean motion){runOnUiThread(()->setPredictiveBack(canGoBack,motion));}
         @JavascriptInterface public boolean saveSession(String value){boolean ok=SessionStore.save(MainActivity.this,value);if(ok)runOnUiThread(()->{askNextCallPermission();RingService.ensure(MainActivity.this);});return ok;}
         @JavascriptInterface public String loadSession(){return SessionStore.load(MainActivity.this);}
         @JavascriptInterface public void clearSession(){SessionStore.clear(MainActivity.this);RingService.send(MainActivity.this,RingService.ACTION_STOP,null);}
