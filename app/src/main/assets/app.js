@@ -178,7 +178,7 @@ async function hydrate(root=app){const nodes=[...root.querySelectorAll("[data-me
 function claimScreen(){const u=api.session?.user||{},m=u.user_metadata||{},suggest=String(m.full_name||m.name||"").trim().slice(0,40),base=String(u.email||"").split("@")[0].toLowerCase().replace(/[^a-z0-9_]/g,"").slice(0,24);
  app.innerHTML='<div class="auth2 form"><div class="aurora"></div><div class="auth-panel"><div class="brand2">'+relayMark()+'<b>relay</b></div><h1>Almost there</h1><p>You’re signed in with Google'+(u.email?' as <b>'+esc(u.email)+'</b>':"")+'. Pick how friends find you.</p><form id="claim-form"><div class="error" role="alert"></div><label class="field">'+icon("user",true)+'<input name="display_name" maxlength="40" required placeholder="Display name" value="'+esc(suggest)+'"></label><label class="field">'+icon("user",true)+'<input name="username" maxlength="24" required placeholder="Username" autocapitalize="none" value="'+esc(base.length>=3?base:"")+'"></label><label class="checkboxrow"><input type="checkbox" name="age" required> I’m 13 or older and will follow the community rules.</label><button class="btn big grad" type="submit">Finish</button><button class="linkbtn dim" type="button" data-action="claim-cancel">Use a different account</button></form></div></div>';}
 function needsClaim(){const u=api.session?.user;const p=u?.app_metadata?.provider;return !!u&&!state.me&&!u.app_metadata?.relay_username&&!!p&&p!=="email";}
-async function startGoogle(){hap("tick");try{const native=!!window.RelayNative?.openAuth,redirect=native?"relaysocial://auth":location.origin+location.pathname;const url=await api.oauthUrl("google",redirect);if(native){if(!window.RelayNative.openAuth(url))throw new Error("Couldn't open Google sign-in.");}else location.href=url;}catch(e){toast(e.message);}}
+async function startGoogle(){hap("tick");try{const settings=await api.http("/auth/v1/settings",{auth:false});if(settings?.external?.google===false)throw new Error("Google sign-in is not enabled yet. Use your Relay username for now.");const native=!!window.RelayNative?.openAuth,redirect=native?"relaysocial://auth":location.origin+location.pathname;const url=await api.oauthUrl("google",redirect);if(native){if(!window.RelayNative.openAuth(url))throw new Error("Couldn't open Google sign-in.");}else location.href=url;}catch(e){toast(e.message);}}
 async function afterSignIn(){try{await loadHome(true);}catch(e){if(!needsClaim())throw e;}if(!state.me){if(needsClaim()){bootLoading=false;state.authStage="claim";claimScreen();return;}throw new Error("This login is not a registered Relay account.");}state.authStage="welcome";if(!state.view)render();poll();void handleNativeCall();void handleNativeChat();}
 async function finishOAuth(code){if(!code)return;if(code.startsWith("error:")){toast(code.slice(6)||"Google sign-in was cancelled.");if(!state.me)authScreen();return;}try{await api.exchangeCode(code);await afterSignIn();}catch(e){toast(e.message);if(!state.me&&!needsClaim())authScreen();}}
 window.RelayOAuth=()=>{const c=window.RelayNative?.takeOAuth?.();if(c)void finishOAuth(c);};
@@ -364,6 +364,43 @@ async function fetchHome(force=false){
  const changed=snapshot!==state.lastHomeKey;state.lastHomeKey=snapshot;
  if(force||changed){if(!state.navDragging&&!state.modal&&!state.view&&state.tab!=="camera"&&!state.attachment&&!state.mediaStream&&!callsController.active&&!document.activeElement?.matches("input,textarea,select"))render();}
 }
+// Keep the chat inside the visual viewport, not the iOS layout viewport.
+// WebKit may pan the visual viewport independently when focusing a textarea.
+function installIOSChatViewport(){
+ if(window.RelayNative||window.RelayIOSChatViewportV2||!(/iPad|iPhone|iPod/i.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1)))return;
+ const root=document.documentElement,main=document.getElementById("app"),vv=window.visualViewport;
+ if(!main||!vv)return;
+ window.RelayIOSChatViewportV2=true;
+ let height=0,top=0,width=0,fullHeight=0,frame=0,active=false,pin=false;
+ const set=(name,value)=>{if(root.style.getPropertyValue(name)!==value)root.style.setProperty(name,value);};
+ function sync(){
+  frame=0;
+  const screen=main.firstElementChild;
+  if(!screen?.classList.contains("chat-screen")){
+   if(active){root.classList.remove("relay-ios-chat","relay-ios-keyboard");root.style.removeProperty("--relay-chat-top");root.style.removeProperty("--chat-viewport-height");}
+   active=false;height=top=width=fullHeight=0;pin=false;return;
+  }
+  if(!Number.isFinite(vv.height)||vv.height<=0||Math.abs(vv.scale-1)>.02)return;
+  const h=Math.round(vv.height),y=Math.max(0,Math.round(vv.offsetTop||0)),w=Math.round(vv.width);
+  if(!active||Math.abs(w-width)>2)fullHeight=0;
+  fullHeight=Math.max(fullHeight,h,window.innerHeight||0,root.clientHeight||0);
+  const changing=!active||h!==height||y!==top,focused=screen.contains(document.activeElement)&&document.activeElement?.matches("textarea,input");
+  root.classList.add("relay-ios-chat");root.classList.toggle("relay-ios-keyboard",fullHeight-h>95);
+  set("--chat-viewport-height",h+"px");set("--relay-chat-top",y+"px");
+  active=true;height=h;top=y;width=w;
+  if(focused&&(pin||changing)){const list=screen.querySelector(".message-list");if(list)list.scrollTop=list.scrollHeight;}
+  pin=false;
+ }
+ function schedule(){if(!frame)frame=requestAnimationFrame(sync);}
+ new MutationObserver(schedule).observe(main,{childList:true});
+ vv.addEventListener("resize",schedule,{passive:true});vv.addEventListener("scroll",schedule,{passive:true});
+ window.addEventListener("resize",schedule,{passive:true});window.addEventListener("scroll",schedule,{passive:true});window.addEventListener("pageshow",schedule);
+ document.addEventListener("focusin",e=>{if(main.contains(e.target)&&e.target.matches("textarea,input")){pin=true;sync();schedule();}});
+ document.addEventListener("focusout",schedule);
+ sync();
+}
+
+installIOSChatViewport();
 let keyboardPinUntil=0,keyboardPinTimers=[],nativeKeyboardOpen=false,lastChatViewport=0;
 function chatNearBottom(list=$( "message-list")){return !!list&&list.scrollHeight-list.scrollTop-list.clientHeight<150;}
 function scrollChatBottom(){const list=$("message-list");if(state.view==="chat"&&list)list.scrollTop=list.scrollHeight;}

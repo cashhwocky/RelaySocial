@@ -983,3 +983,13 @@ html.installed-app button:not(:disabled):active{filter:brightness(.86)}
 .mod-row{flex-wrap:wrap}
 .mod-row .grow{min-width:125px}
 .mod-row .btn{white-space:nowrap}
+
+/* iOS: a single fixed chat surface, sized and positioned to visualViewport.
+   The conversation list alone scrolls; the outer page never grows past it. */
+html.relay-ios-chat,html.relay-ios-chat body{height:100%;min-height:0;overflow:hidden;overscroll-behavior:none}
+html.relay-ios-chat body #app{position:fixed;top:var(--relay-chat-top,0px);left:0;right:0;height:var(--chat-viewport-height,100dvh);min-height:0;max-height:var(--chat-viewport-height,100dvh);overflow:hidden}
+html.relay-ios-chat body #app .screen.chat-screen.chat2{height:100%;min-height:0;max-height:100%;overflow:hidden}
+html.relay-ios-chat .chat-screen .message-list{min-height:0;flex:1 1 0;overflow-y:auto;overscroll-behavior:contain;overflow-anchor:none}
+html.relay-ios-chat .chat-screen .chat-head2,html.relay-ios-chat .chat-screen .composer2,html.relay-ios-chat .chat-screen .typing-status,html.relay-ios-chat .chat-screen #chat-call-banner,html.relay-ios-chat .chat-screen #pinned-message,html.relay-ios-chat .chat-screen #reply-draft{flex-shrink:0}
+html.relay-ios-chat.relay-ios-keyboard .chat-screen .composer2{padding-bottom:8px}
+html.relay-ios-chat .chat-screen #message-input,html.relay-ios-chat .chat-screen textarea{font-size:max(16px,1em)}
