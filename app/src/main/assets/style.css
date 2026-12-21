@@ -993,3 +993,73 @@ html.relay-ios-chat .chat-screen .message-list{min-height:0;flex:1 1 0;overflow-
 html.relay-ios-chat .chat-screen .chat-head2,html.relay-ios-chat .chat-screen .composer2,html.relay-ios-chat .chat-screen .typing-status,html.relay-ios-chat .chat-screen #chat-call-banner,html.relay-ios-chat .chat-screen #pinned-message,html.relay-ios-chat .chat-screen #reply-draft{flex-shrink:0}
 html.relay-ios-chat.relay-ios-keyboard .chat-screen .composer2{padding-bottom:8px}
 html.relay-ios-chat .chat-screen #message-input,html.relay-ios-chat .chat-screen textarea{font-size:max(16px,1em)}
+
+/* Relay call surface: stable media elements, responsive voice/video layouts. */
+.call-screen.call-refresh{background:radial-gradient(ellipse at 50% 30%,#392441 0%,#181321 43%,#0b0b10 80%);padding:var(--sat) 0 0!important;min-height:0;overflow:hidden;gap:0}
+.call-refresh .relay-call-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 19px 6px;flex-shrink:0;text-align:center}
+.relay-call-head b{display:block;font-size:20px;line-height:1.2}.relay-call-head small{display:block;color:#b3aabf;font-size:13px;margin-top:4px}
+.call-head-btn.iconbtn{border-radius:50%;background:#ffffff0e;color:#fff}
+.call-status-line{display:flex;align-items:center;justify-content:center;gap:12px;padding:7px 12px 12px;font-size:12px;color:#d0c7dc;font-variant-numeric:tabular-nums;flex-shrink:0}
+.call-state-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid #ffffff15;background:#ffffff10;padding:6px 11px;border-radius:100px;font-size:12px;font-weight:700;color:#c8bfda}
+.call-state-chip:before{content:"";height:7px;width:7px;border-radius:50%;background:#b9a2ed}
+.call-state-chip.connected{color:#94eec7;background:#44ca9320}.call-state-chip.connected:before{background:#79e8b6}
+.call-state-chip.reconnecting{color:#ffd090;background:#efae3d19}.call-state-chip.reconnecting:before{background:#ffbd72}
+.call-stage{flex:1 1 0;min-height:0;position:relative;display:flex;padding:8px 15px;overflow:hidden}
+.call-refresh .call-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:stretch;grid-auto-rows:minmax(0,1fr);gap:10px;width:100%;height:100%;padding:0;overflow:auto;position:relative}
+.call-refresh .call-person{min-height:0;min-width:0;aspect-ratio:auto;background:linear-gradient(145deg,#3a2c49,#201d2b);border:1px solid #ffffff13;border-radius:25px;position:relative;overflow:hidden;display:grid;place-items:center}
+.call-avatar-wrap{position:relative;display:grid;place-items:center}
+.call-avatar-wrap .avatar.xl{width:clamp(68px,15vw,124px);height:clamp(68px,15vw,124px);box-shadow:0 0 0 5px #ffffff12,0 12px 32px #0005}
+.call-refresh .call-person video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;visibility:hidden;background:#000}
+.call-refresh .call-person.video video{visibility:visible}
+.call-refresh .call-person.mirror video{transform:scaleX(-1)}
+.call-refresh .call-person audio{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.call-tile-caption{position:absolute;bottom:12px;left:12px;max-width:calc(100% - 24px);display:flex;align-items:center;gap:8px;padding:7px 10px;background:#111018bb;border-radius:20px;z-index:1;font-size:12px}
+.call-tile-caption b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.call-tile-state{color:#c4b9cf;white-space:nowrap;font-size:11px}
+.call-connected .call-avatar-wrap{border-radius:50%;box-shadow:0 0 35px #a883ff30}
+.voice-call .call-grid{display:flex;flex-direction:column;justify-content:center;align-items:center;overflow:hidden}
+.voice-call .call-person:not(.local-person){width:100%;flex:1;background:none;border:none;overflow:visible;display:flex;flex-direction:column;justify-content:center;gap:22px}
+.voice-call .call-person:not(.local-person) .call-avatar-wrap{border:2px solid #ccaeff78;padding:13px;border-radius:50%;box-shadow:0 0 45px #a879ff44,0 0 0 13px #aa84ff0b}
+.voice-call .call-person:not(.local-person) .avatar.xl{width:clamp(112px,34vw,175px);height:clamp(112px,34vw,175px)}
+.voice-call .call-person:not(.local-person) .call-tile-caption{position:static;background:transparent;flex-direction:column;gap:4px;padding:0;max-width:100%;font-size:23px}
+.voice-call .local-person{width:max-content;height:46px;display:flex;gap:8px;padding:5px 13px 5px 5px;border-radius:50px;flex:none;background:#ffffff0e}
+.voice-call .local-person .avatar.xl{width:34px;height:34px;box-shadow:none}.voice-call .local-person .call-tile-caption{position:static;background:none;padding:0}
+.video-call .call-grid{display:block;overflow:hidden}
+.video-call .call-person:not(.local-person){height:100%;width:100%}
+.video-call .local-person{position:absolute;right:12px;bottom:12px;z-index:2;width:clamp(98px,28%,200px);height:clamp(115px,30%,250px);box-shadow:0 6px 22px #0009;border-radius:19px}
+.video-call .local-person .avatar.xl{width:58px;height:58px}.video-call .local-person .call-tile-caption{left:5px;bottom:5px;max-width:calc(100% - 10px)}
+.video-call .local-person .call-tile-state{display:none}
+.call-feedback{min-height:24px;flex-shrink:0;padding:4px 14px;text-align:center;color:#b9afc6;font-size:12px;display:flex;justify-content:center;align-items:center;gap:8px;flex-wrap:wrap}
+.call-reconnect,.call-flip{padding:7px 12px;color:#e0d5ff;border-radius:100px;background:#ffffff14;border:1px solid #ffffff16;font-size:12px;align-self:center}
+.call-refresh button[hidden]{display:none!important}.call-flip{display:flex;align-items:center;gap:5px;margin:3px auto 6px}
+.call-refresh .call-controls{display:flex;justify-content:space-evenly;flex-shrink:0;gap:3px;padding:12px 8px;margin:6px 12px calc(10px + var(--sab));border-radius:30px;background:#24212eea;border:1px solid #ffffff1b}
+.call-refresh .call-control{flex:1;min-width:0;gap:7px;font-size:11px;white-space:nowrap;color:#d8d1e3}
+.call-refresh .call-control .iconbtn{position:relative;width:clamp(42px,12vw,60px);height:clamp(42px,12vw,60px);border-radius:50%;background:#ffffff12;border:1px solid #ffffff14}
+.call-refresh .call-control.on .iconbtn{color:#1a1426;background:#e6dbff}.call-refresh .call-control.end .iconbtn{background:#fc4766;border-color:#ff7c91;color:white}
+.call-icon-slash{position:absolute;width:29px;height:2px;background:currentColor;transform:rotate(-45deg);border-radius:3px;box-shadow:0 0 0 2px #25202d}
+.call-refresh .call-control.on .call-icon-slash{box-shadow:0 0 0 2px #e6dbff}
+.relay-ring{position:fixed;inset:0;z-index:80;background:radial-gradient(ellipse at 50% 40%,#463057,#1a1324 55%,#0c0b11 90%);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:calc(28px + var(--sat)) 18px calc(32px + var(--sab));text-align:center}
+.ring-close{position:absolute;top:calc(15px + var(--sat));left:18px;border-radius:50%}
+.ring-brand{display:flex;align-items:center;gap:7px;font-size:19px}.ring-brand .relay-mark{width:32px;height:32px}
+.ring-main{display:flex;flex-direction:column;align-items:center;gap:11px}.ring-main h1{font-size:clamp(27px,7vw,39px);margin:19px 0 0}.ring-main p{color:#cbc0d7;margin:0}
+.ring-avatar{padding:12px;border:2px solid #c5a9ff80;border-radius:50%;box-shadow:0 0 0 12px #d4bcff0a,0 0 55px #b17eff44;animation:relay-ring-pulse 2.5s ease-in-out infinite}
+@keyframes relay-ring-pulse{50%{box-shadow:0 0 0 24px #d4bcff0b,0 0 65px #b17eff66}}
+.ring-controls{display:flex;justify-content:center;gap:65px;width:100%}
+.ring-action{display:grid;gap:8px;justify-items:center;background:none;color:white;font-weight:700;font-size:14px}
+.ring-action>span{height:74px;width:74px;border-radius:50%;display:grid;place-items:center;box-shadow:0 10px 30px #0004}
+.ring-action .icon{width:32px;height:32px}.ring-action.decline>span{background:#f44c64}.ring-action.answer>span{background:#27c889}
+.locked-history-card{margin:14px auto;max-width:min(90%,500px);padding:13px 15px;display:flex;align-items:center;gap:10px;background:#ffffff0a;border:1px solid #ffffff12;border-radius:16px;color:#a8a1b0;font-size:12px}
+.locked-history-card b{display:block;color:#d5cfdb;font-size:13px;margin-bottom:3px}.locked-history-card small{display:block;line-height:1.45}
+.mod-orbit{position:absolute;inset:-9px;border:1px solid #ffd07999;border-radius:50%;z-index:3;pointer-events:none;animation:spin 16s linear infinite}
+.mod-orbit i{position:absolute;color:#ffda75;font-size:17px;text-shadow:0 0 8px #ffb64b;font-style:normal}.mod-orbit i:nth-child(1){top:-10px;left:45%}.mod-orbit i:nth-child(2){right:-9px;top:45%}.mod-orbit i:nth-child(3){bottom:-10px;left:45%}.mod-orbit i:nth-child(4){left:-9px;top:45%}
+.mod-shield-fx{position:absolute;right:-5px;bottom:-4px;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#ffd878;color:#4b270b;border:2px solid #6d450e;z-index:4;pointer-events:none}
+.mod-role-action{color:#ffd07c}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.ring-avatar,.mod-orbit{animation:none}}
+@media (min-width:1000px){body.relay-desktop-signed-in #relay-dock{display:none!important}.call-refresh .call-controls{max-width:460px;width:90%;margin-left:auto;margin-right:auto}.call-stage{padding:8px max(15px,calc((100% - 1000px)/2))}.voice-call .call-person:not(.local-person) .avatar.xl{width:164px;height:164px}}
+.shot-preview{position:absolute;inset:0;display:grid;place-items:center;background:#0b0b0e}
+.shot-preview canvas{display:block;max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain}
+.relay-video-controls{position:absolute;z-index:5;left:12px;right:12px;bottom:calc(var(--sab) + 104px);padding:9px 10px;border-radius:24px;background:#16141de8;border:1px solid #ffffff20;display:flex;align-items:center;gap:9px;color:white}
+.relay-video-controls button{background:#ffffff15;border-radius:50%;width:36px;height:36px;color:white;display:grid;place-items:center;font-size:17px;flex-shrink:0}
+.relay-video-controls input{flex:1;min-width:0;accent-color:#c7adff}.relay-video-controls .video-time{font-size:12px;font-variant-numeric:tabular-nums}.relay-video-controls .muted-video{opacity:.5}
+.viewer:not(:has(.viewer-reply)) .relay-video-controls{bottom:calc(var(--sab) + 20px)}
+@media(min-width:1000px){.pgrid{grid-template-columns:repeat(3,minmax(0,140px))}.relay-video-controls{max-width:540px;margin:auto}}
