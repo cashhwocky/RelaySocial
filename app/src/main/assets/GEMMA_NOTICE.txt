@@ -1,0 +1,4 @@
+Gemma is provided under and subject to the Gemma Terms of Use found at ai.google.dev/gemma/terms
+Model: Gemma 3 1B IT, INT4, supplied by MiCkSoftware/Gemma3-1B-IT-LiteRT, revision b158a24.
+Use is subject to https://ai.google.dev/gemma/prohibited_use_policy
+The model is an optional direct download from its distributor; weights are not included in the Relay APK.

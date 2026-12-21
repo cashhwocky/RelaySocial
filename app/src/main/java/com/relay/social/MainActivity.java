@@ -60,6 +60,8 @@ public final class MainActivity extends Activity {
         web.performHapticFeedback(c);
     }
     private WebView web;
+    private GemmaEngine gemma;
+    private synchronized GemmaEngine gemma(){if(gemma==null)gemma=new GemmaEngine(this);return gemma;}
     private PermissionRequest pendingMedia;
     private ValueCallback<Uri[]> pendingFile;
 
@@ -253,6 +255,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onBackPressed(){if(web!=null)web.evaluateJavascript("window.RelayBack ? window.RelayBack() : false",value->{if("false".equals(value))finish();});else finish();}
     @Override protected void onDestroy(){
+        if(gemma!=null)gemma.shutdown();
         if(Build.VERSION.SDK_INT>=33&&registeredBack!=null){getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(registeredBack);registeredBack=null;}
         if(pendingMedia!=null)pendingMedia.deny();
         if(pendingFile!=null)pendingFile.onReceiveValue(null);
@@ -262,6 +265,14 @@ public final class MainActivity extends Activity {
     }
     // Keystore-backed encrypted session (shared with the call services); never store passwords.
     private final class NativeSession {
+        @JavascriptInterface public void openGemmaTerms(boolean policy){
+            runOnUiThread(()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(policy?"https://ai.google.dev/gemma/prohibited_use_policy":"https://ai.google.dev/gemma/terms")));}catch(Exception ignored){}});
+        }
+        @JavascriptInterface public String gemmaStatus(){return gemma().status();}
+        @JavascriptInterface public boolean installGemma(boolean accepted){return gemma().install(accepted);}
+        @JavascriptInterface public boolean askGemma(String requestId,String question){return gemma().ask(requestId,question);}
+        @JavascriptInterface public boolean removeGemma(){return gemma().remove();}
+        @JavascriptInterface public void clearGemmaResult(){if(gemma!=null)gemma.clearResult();}
         @JavascriptInterface public void setCanGoBack(boolean canGoBack,boolean motion){runOnUiThread(()->setPredictiveBack(canGoBack,motion));}
         @JavascriptInterface public boolean saveSession(String value){boolean ok=SessionStore.save(MainActivity.this,value);if(ok)runOnUiThread(()->{askNextCallPermission();RingService.ensure(MainActivity.this);});return ok;}
         @JavascriptInterface public String loadSession(){return SessionStore.load(MainActivity.this);}

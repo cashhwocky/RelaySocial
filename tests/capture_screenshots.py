@@ -138,6 +138,9 @@ with sync_playwright() as p:
     page.wait_for_selector('.screen.home')
     page.wait_for_timeout(800)
     page.screenshot(path=str(OUT/'02-chats.png'))
+    page.get_by_role('button',name='Gemma AI').click()
+    expect(page.locator('.gemma-screen')).to_contain_text('Gemma on Android')
+    page.get_by_role('button',name='Back',exact=True).click()
     page.locator('.hot2.flick').first.click()
     page.wait_for_selector('#message-list .flick-tile')
     page.wait_for_timeout(700)
@@ -262,6 +265,21 @@ with sync_playwright() as p:
     decoded=page.evaluate("async ([m,s])=>RelayTextCrypto.openText(m,m.e2ee,window.fixturePeer,s)",[sent,sender])
     assert decoded=='fixture encrypted hello'
     page.screenshot(path=str(OUT/'17-encrypted-chat.png'))
+    # Native Gemma UI contract fixture; actual MediaPipe inference is a physical Android test.
+    page.get_by_role('button',name='Back',exact=True).click()
+    page.evaluate("""() => {let status={phase:'missing',busy:false};
+      window.RelayNative={gemmaStatus:()=>JSON.stringify(status),installGemma:accepted=>{if(!accepted)return false;status={phase:'ready',busy:false};return true;},askGemma:(requestId,q)=>{status={phase:'ready',busy:false,requestId,result:'Fixture reply'};return true;},clearGemmaResult:()=>{delete status.result;delete status.requestId;}};}""")
+    page.get_by_role('button',name='Gemma AI').click()
+    expect(page.locator('.gemma-screen')).to_contain_text('555 MB')
+    page.locator('#gemma-confirm').check()
+    page.get_by_role('button',name='Download 555 MB').click()
+    page.wait_for_selector('#gemma-input')
+    page.locator('#gemma-input').fill('Hello fixture')
+    page.get_by_role('button',name='Send to Gemma').click()
+    expect(page.locator('.gemma-messages')).to_contain_text('Fixture reply')
+    page.get_by_role('button',name='Back',exact=True).click()
+    page.get_by_role('button',name='Remove Gemma from recent chats').click()
+    expect(page.get_by_role('button',name='Gemma AI')).to_be_visible()
     browser.close()
 print('Captured screenshots:', ', '.join(x.name for x in sorted(OUT.glob('*.png'))))
 

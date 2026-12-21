@@ -28,8 +28,11 @@ android {
             signingConfig ks ? signingConfigs.release : signingConfigs.debug
         }
     }
+    packaging { jniLibs { useLegacyPackaging = true; pickFirsts += "**/libc++_shared.so" } }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
 }
+
+dependencies { implementation "com.google.mediapipe:tasks-genai:0.10.27" }
