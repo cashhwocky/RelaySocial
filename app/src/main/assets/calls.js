@@ -133,11 +133,13 @@ class CallController {
   };
   pc.onconnectionstatechange=pc.oniceconnectionstatechange=()=>this.onPeerState(state);
   this.hooks.remote?.(other,state.stream,"connecting");
+  this.announceCamera(state);
   return state;
  }
  async ingest(row){
   if(!this.active||row.receiver!==this.uid||row.sender===this.uid)return;
   const state=this.peer(row.sender),pc=state.pc,p=row.payload||{};
+  if(typeof p.cam==="boolean"){state.stream.camOff=!p.cam;this.hooks.remote?.(row.sender,state.stream,this.peerStatus(state));return;}
   if(p.description&&(p.description.type==="offer"||p.description.type==="answer")){
    const readyForOffer=!state.makingOffer&&(pc.signalingState==="stable"||state.isSettingRemoteAnswerPending);
    const collision=p.description.type==="offer"&&!readyForOffer;
@@ -210,7 +212,9 @@ class CallController {
    this.hooks.local?.(this.stream);throw Error("Couldn’t switch the video source. Try again.");
   }
   this.hooks.local?.(this.stream);
+  this.announceCamera();
  }
+ announceCamera(only){const on=!!this.videoTrack;for(const s of this.peers.values())if(!only||s===only)void this.signal(s.other,{cam:on}).catch(()=>{});}
  async applyFilter(kind){
   if(!CALL_FILTERS.includes(kind))throw Error("Unknown filter.");
   if(!this.cameraTrack||!this.active)throw Error("Turn your camera on first.");

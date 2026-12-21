@@ -1157,7 +1157,7 @@ function updateCallTile(id,stream,status){
  const local=id===uid(),videoTracks=(stream?.getVideoTracks()||[]).filter(t=>t.readyState!=="ended"),audioTracks=(stream?.getAudioTracks()||[]).filter(t=>t.readyState!=="ended");
  syncCallMedia(tile.querySelector("video"),videoTracks,true);
  if(!local)syncCallMedia(tile.querySelector("audio"),audioTracks,false);
- const showing=videoTracks.some(t=>t.enabled&&!t.muted);tile.classList.toggle("video",showing);tile.classList.toggle("mirror",local&&callsController.facing==="user");
+ const showing=!stream?.camOff&&videoTracks.some(t=>t.enabled&&!t.muted);tile.classList.toggle("video",showing);tile.classList.toggle("mirror",local&&callsController.facing==="user");
  tile.classList.toggle("call-connected",status==="connected");tile.classList.toggle("reconnecting",["failed","disconnected"].includes(status));
  const label=tile.querySelector(".call-tile-state");if(label)label.textContent=local?(callsController.muted?"Muted":showing?"Your camera":"You"):status==="connected"?(showing?"Video on":"Camera off"):["failed","disconnected"].includes(status)?"Reconnecting…":"Connecting…";
  updateCallLayout();updateCallStatus();
@@ -1192,7 +1192,7 @@ function updateCallControls(){
  const el=$("relay-call-controls"),markup=callControls();if(el&&el.dataset.markup!==markup){el.innerHTML=markup;el.dataset.markup=markup;}
  const flip=root.querySelector(".call-flip"),filter=root.querySelector(".call-filter-pill");
  if(flip)flip.hidden=!callsController.cameraTrack;if(filter){filter.hidden=!callsController.cameraTrack;filter.textContent=callsController.filter!=="none"?"✦ "+(CALL_EFFECTS.find(x=>x[0]===callsController.filter)?.[1]||"Effects"):"✦ Effects";}
- if(!root.classList.contains("group-call")){const v=callsController.active?.mode==="video"||!!callsController.videoTrack||[...state.remoteStreams.values()].some(x=>x.s?.getVideoTracks().some(t=>t.enabled&&!t.muted));root.classList.toggle("video-call",v);root.classList.toggle("voice-call",!v);const label=$("call-mode-label");if(label)label.textContent=v?"Video call":"Voice call";}
+ if(!root.classList.contains("group-call")){const v=callsController.active?.mode==="video"||!!callsController.videoTrack||[...state.remoteStreams.values()].some(x=>!x.s?.camOff&&x.s?.getVideoTracks().some(t=>t.enabled&&!t.muted));root.classList.toggle("video-call",v);root.classList.toggle("voice-call",!v);const label=$("call-mode-label");if(label)label.textContent=v?"Video call":"Voice call";}
  updateCallLayout();
 }
 function updateCallStatus(){

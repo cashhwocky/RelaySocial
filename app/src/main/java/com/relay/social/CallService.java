@@ -67,6 +67,7 @@ public final class CallService extends Service {
             catch (Exception e2) { stopSelf(); return START_NOT_STICKY; }
         }
         enterCallAudio("video".equals(mode));
+        holdLocks();
         return START_NOT_STICKY;
     }
 
@@ -104,6 +105,17 @@ public final class CallService extends Service {
             audio.setMode(AudioManager.MODE_IN_COMMUNICATION);
             setSpeaker(this, speaker);
         } catch (Exception ignored) {}
+    }
+
+    private android.os.PowerManager.WakeLock cpu;
+    private android.net.wifi.WifiManager.WifiLock wifi;
+    private void holdLocks() {
+        try { if (cpu == null) { cpu = getSystemService(android.os.PowerManager.class).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "relay:call"); cpu.setReferenceCounted(false); } cpu.acquire(4 * 60 * 60 * 1000L); } catch (Exception ignored) {}
+        try { if (wifi == null) { wifi = ((android.net.wifi.WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE)).createWifiLock(Build.VERSION.SDK_INT >= 29 ? android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY : android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "relay:call"); wifi.setReferenceCounted(false); } wifi.acquire(); } catch (Exception ignored) {}
+    }
+    private void dropLocks() {
+        try { if (cpu != null && cpu.isHeld()) cpu.release(); } catch (Exception ignored) {}
+        try { if (wifi != null && wifi.isHeld()) wifi.release(); } catch (Exception ignored) {}
     }
 
     static void setSpeaker(Context c, boolean on) {
@@ -146,6 +158,7 @@ public final class CallService extends Service {
     }
 
     @Override public void onDestroy() {
+        dropLocks();
         activeCallId = null;
         try {
             if (audio != null) {

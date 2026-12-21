@@ -76,7 +76,11 @@ public final class MainActivity extends Activity {
         else legacyEdgeToEdge(w);
         FrameLayout root=new FrameLayout(this);
         root.setBackgroundColor(Color.rgb(15,8,24));
-        web=new WebView(this);
+        web=new WebView(this){
+            // Keep Chromium treating the page as visible during a call, so the mic, camera and call timers keep running in the background.
+            @Override protected void onWindowVisibilityChanged(int v){super.onWindowVisibilityChanged(v!=android.view.View.VISIBLE&&CallService.activeCallId!=null?android.view.View.VISIBLE:v);}
+            @Override protected void onVisibilityChanged(android.view.View changed,int v){super.onVisibilityChanged(changed,v!=android.view.View.VISIBLE&&CallService.activeCallId!=null?android.view.View.VISIBLE:v);}
+        };
         web.setBackgroundColor(Color.rgb(15,8,24));
         root.addView(web,new FrameLayout.LayoutParams(-1,-1));
         root.setOnApplyWindowInsetsListener((v,insets)->{
