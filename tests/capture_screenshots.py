@@ -220,10 +220,10 @@ with sync_playwright() as p:
     page.wait_for_timeout(500)
     page.screenshot(path=str(OUT/'06-send-flick.png'))
     page.get_by_role('button',name='Back',exact=True).click()
-    before=page.locator('#app > .tabbar.dock').bounding_box()
+    before=page.locator('#relay-dock').bounding_box()
     page.locator('.tab[data-id=moments]').click()
     page.wait_for_selector('.masonry')
-    after=page.locator('#app > .tabbar.dock').bounding_box()
+    after=page.locator('#relay-dock').bounding_box()
     assert abs(before['y']-after['y'])<2, (before,after)
     page.wait_for_timeout(800)
     page.screenshot(path=str(OUT/'07-moments.png'))
@@ -257,7 +257,7 @@ with sync_playwright() as p:
     page.locator('.update-screen [data-action=back]').first.click()
     page.wait_for_timeout(400)
     for _ in range(3):
-        if page.locator('.tabbar [data-id=chats]').count(): break
+        if page.locator('#relay-dock:not([hidden]) [data-id=chats]').count(): break
         page.locator('[data-action=back]').first.click();page.wait_for_timeout(400)
     page.locator('.tabbar [data-id=chats]').click()
     page.wait_for_selector('.screen.home')

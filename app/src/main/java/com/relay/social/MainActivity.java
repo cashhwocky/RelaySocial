@@ -38,6 +38,7 @@ public final class MainActivity extends Activity {
     private static final int MEDIA_PERMISSIONS=42, FILE_PICKER=43, NOTIFY_PERMISSION=44;
     static volatile boolean isVisible=false;
     private volatile String pendingChat="";
+    private volatile String pendingOAuth="";
     private volatile String pendingCall="";
     private boolean pageReady;
     private int safeTop,safeBottom;
@@ -168,6 +169,13 @@ public final class MainActivity extends Activity {
     @Override protected void onPause(){isVisible=false;super.onPause();}
     private void handleCallIntent(Intent i){
         if(i==null)return;
+        Uri d=i.getData();
+        if(d!=null&&"relaysocial".equals(d.getScheme())&&"auth".equals(d.getHost())){
+            String code=d.getQueryParameter("code"),err=d.getQueryParameter("error_description");
+            pendingOAuth=code!=null&&code.matches("^[A-Za-z0-9._~-]{8,256}$")?code:"error:"+(err==null?"":err.replaceAll("[^A-Za-z0-9 .,'-]","").trim());
+            i.setData(null);
+            if(pageReady)runJs("window.RelayOAuth&&window.RelayOAuth()");
+        }
         String chatId=i.getStringExtra("relay_chat_id");
         if(chatId!=null&&chatId.matches("^[0-9a-fA-F-]{36}$")){
             i.removeExtra("relay_chat_id");pendingChat=chatId;
@@ -288,6 +296,13 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void setSpeaker(boolean on){CallService.setSpeaker(MainActivity.this,on);}
         @JavascriptInterface public String takePendingCall(){String p=pendingCall;pendingCall="";return p;}
         @JavascriptInterface public void dismissRinging(String id){RingService.send(MainActivity.this,RingService.ACTION_DISMISS,id);}
+        @JavascriptInterface public String takeOAuth(){String p=pendingOAuth;pendingOAuth="";return p;}
+        @JavascriptInterface public boolean openAuth(String url){
+            Uri u;try{u=Uri.parse(url);}catch(Exception e){return false;}
+            if(u==null||!"https".equals(u.getScheme())||u.getHost()==null||!u.getHost().endsWith(".supabase.co")||!"/auth/v1/authorize".equals(u.getPath())||!"google".equals(u.getQueryParameter("provider")))return false;
+            runOnUiThread(()->{try{startActivity(new Intent(Intent.ACTION_VIEW,u).addCategory(Intent.CATEGORY_BROWSABLE));}catch(Exception ignored){}});
+            return true;
+        }
         @JavascriptInterface public String takePendingChat(){String p=pendingChat;pendingChat="";return p;}
         @JavascriptInterface public boolean typingNotificationsEnabled(){return RingService.typingEnabled(MainActivity.this);}
         @JavascriptInterface public void setTypingNotifications(boolean on){

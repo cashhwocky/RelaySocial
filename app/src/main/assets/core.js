@@ -69,6 +69,21 @@ class Api {
   const token=this.session.refresh_token,oldId=this.session.user?.id;
   this.refreshing=(async()=>{try{const s=await this.http("/auth/v1/token?grant_type=refresh_token",{method:"POST",auth:false,body:{refresh_token:token},retry:false});if(!s?.access_token||!s?.user?.id)throw new Error("Session expired");if(this.session?.user?.id!==oldId)throw new Error("Session changed");this.session={...s,expires_at:s.expires_at||Math.floor(Date.now()/1000)+s.expires_in};this.persist();return this.session;}catch(e){if(!String(e.message).includes("connect"))this.clear();throw e;}finally{this.refreshing=null;}})();return this.refreshing;
  }
+ async oauthUrl(provider,redirect){
+  const bytes=new Uint8Array(32);global.crypto.getRandomValues(bytes);
+  const b64=u=>{let t="";for(const b of new Uint8Array(u))t+=String.fromCharCode(b);return global.btoa(t).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");};
+  const verifier=b64(bytes),challenge=b64(await global.crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier)));
+  try{global.localStorage.setItem("relay-pkce",verifier);}catch{throw new Error("Couldn't start sign-in on this device.");}
+  return this.url+"/auth/v1/authorize?provider="+encodeURIComponent(provider)+"&redirect_to="+encodeURIComponent(redirect)+"&code_challenge="+challenge+"&code_challenge_method=s256";
+ }
+ async exchangeCode(code){
+  let verifier="";try{verifier=global.localStorage.getItem("relay-pkce")||"";global.localStorage.removeItem("relay-pkce");}catch{}
+  if(!verifier)throw new Error("That sign-in expired. Tap Continue with Google again.");
+  const s=await this.http("/auth/v1/token?grant_type=pkce",{method:"POST",auth:false,body:{auth_code:code,code_verifier:verifier}});
+  if(!s?.access_token||!s?.user?.id)throw new Error("Google sign-in failed.");
+  this.session={...s,expires_at:s.expires_at||Math.floor(Date.now()/1000)+s.expires_in};this.persist();return this.session;
+ }
+ account(body){return this.http("/functions/v1/account",{method:"POST",body});}
  async logout(){try{if(this.session)await this.http("/auth/v1/logout",{method:"POST"});}finally{this.clear();}}
  async user(){return this.http("/auth/v1/user");}
  async get(table,params={}){return this.http("/rest/v1/"+table+"?"+new URLSearchParams(params));}

@@ -552,3 +552,16 @@ html:not(.reduce-motion) .chat-head2{animation:relay-appear .18s ease-out}
 .camera-zoom button{color:#fff;background:transparent;font:inherit;font-size:16px;min-height:36px;min-width:39px;border-radius:99px;display:grid;place-items:center}
 .camera-zoom button:disabled{opacity:.35}
 .camera-zoom #zoom-value{font-size:13px;font-weight:800;min-width:48px;background:#ffffff19}
+#relay-dock.tabbar.dock{position:fixed;bottom:calc(14px + var(--sab));top:auto;left:50%;right:auto;z-index:10;transform:translateX(-50%);margin:0}
+#relay-dock[hidden]{display:none!important}
+/* Slide-in transitions must never widen the page: a wider page makes Android zoom out and the dock jumps. */
+html,body{overflow-x:hidden}
+#app{overflow-x:clip}
+/* Google sign-in + account */
+.gbtn-google{background:#fff;color:#1f1f1f;display:flex;align-items:center;justify-content:center;gap:10px;font-weight:700}
+.g-logo{width:20px;height:20px;flex:none}
+.or-line{display:flex;align-items:center;gap:10px;color:#ffffff66;font-size:12px;font-weight:700;margin:4px 0}
+.or-line:before,.or-line:after{content:"";flex:1;height:1px;background:#ffffff1f}
+.danger-row b{color:#ff6b6b}.danger-row .icon{stroke:#ff6b6b}
+.btn.danger{background:#ff3b3b;color:#fff}
+.auth2:not(.form) .gbtn-google{background:#1f1f23;color:#fff;border:1px solid #ffffff1f}
