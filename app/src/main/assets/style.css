@@ -945,3 +945,26 @@ html[data-style=glass] body:before{animation:none;filter:none}
 .mod-fx i,.own-stars i,.own-orbit,.own-orbit i,.own-crown,.own-pulse,.pet-buddy{will-change:auto}
 .own-orbit,.own-orbit i{animation-duration:14s}
 .own-aurora{position:absolute;height:520px;top:-120px}
+
+/* ===== Performance: Android WebView repaints backdrop blurs and fixed backgrounds on every scroll frame.
+   Swap every blur for a near-solid surface so scrolling and taps stay smooth. ===== */
+*,*:before,*:after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+html,body{background-attachment:scroll!important}
+.pf3 .pf-glow{position:absolute;filter:none}
+.dock .pill{background:#1c1c20f7}
+html[data-dock=island] #relay-dock.dock,html[data-dock=neon] #relay-dock.dock{background:#141417f7}
+html[data-dock=glass] #relay-dock.dock{background:linear-gradient(180deg,#2a2a30f5,#1c1c21f7)}
+html[data-dock=bubbles] .dock .tab{background:#1f1f24f7}
+.chat-head3{background:#0b0b0df5}
+.header{background:#0b0b0df5!important}
+.gbtn{background:#26262b!important}
+.overlay-bg{background:#000000c4}
+.react-pop{background:#232328fa}
+.v-save,.to-pill,.nudge,.viewer-react button,.viewer-reply input,.camera-zoom{background:#000000a6}
+.glassfield{background:#1f1f24}
+.ft-blur{background:#0006}
+.stats span{background:#18181c}
+.hero-av{background:#ffffff26}
+.floater,.auth-panel form .field{background:#ffffff1f}
+html[data-style=glass] .sgroup,html[data-style=glass] .s-profile,html[data-style=glass] .c2list,html[data-style=glass] .pf-stats,html[data-style=glass] .stats>span{background:linear-gradient(180deg,#2a2833e6,#1a1922e6)}
+.tool-rail{background:#000000a6}

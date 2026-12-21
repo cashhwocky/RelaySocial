@@ -361,7 +361,7 @@ async function fetchHome(force=false){
  state.unopened=new Set((recent||[]).filter(m=>m.flick&&m.sender_id!==owner&&!openedBy(m.id,owner)).map(m=>m.id?m.conversation_id:""));
  state.latest=new Map();state.unread=new Map();
  for(const m of recent||[]){if(!state.latest.has(m.conversation_id))state.latest.set(m.conversation_id,m);const c=state.conversations.find(x=>x.id===m.conversation_id);if(m.sender_id!==owner&&c&&new Date(m.created_at)>new Date(myMembership(c)?.last_read_at||0))state.unread.set(c.id,(state.unread.get(c.id)||0)+1);}
- const snapshot=JSON.stringify([[...state.sparks],state.opens.length,state.views.length,[...state.unopened],state.me,state.friendships,state.conversations,state.members,state.posts,state.reactions,state.calls,state.callMembers,[...state.latest],[...state.unread]]);
+ const snapshot=JSON.stringify([[...state.sparks],state.opens.length,state.views.length,[...state.unopened],state.me,state.friendships,state.conversations,state.members.map(m=>m.conversation_id+m.user_id+m.status),state.posts,state.reactions,state.calls,state.callMembers,[...state.latest],[...state.unread]]);
  const changed=snapshot!==state.lastHomeKey;state.lastHomeKey=snapshot;
  if(force||changed){if(!state.navDragging&&!state.modal&&!state.view&&state.tab!=="camera"&&!state.attachment&&!state.mediaStream&&!callsController.active&&!document.activeElement?.matches("input,textarea,select"))render();}
 }
