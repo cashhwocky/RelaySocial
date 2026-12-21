@@ -313,7 +313,9 @@ let modsAt=0;
 async function loadMods(force=false){if(!uid()||(!force&&Date.now()-modsAt<600000))return;modsAt=Date.now();const before=[...(state.mods||[])].join()+state.isMod;
  try{const [ids,me]=await Promise.all([api.rpc("relay_moderators",{}),api.rpc("relay_is_moderator",{})]);state.mods=new Set((ids||[]).map(x=>typeof x==="string"?x:x.relay_moderators||x.user_id||x));state.isMod=me===true;}catch{state.mods=state.mods||new Set();state.isMod=false;}
  if(before!==[...state.mods].join()+state.isMod&&!state.modal&&state.view!=="chat")render();}
-const isModUser=id=>!!state.mods?.has(id);
+// The owner always shows as a mod, even before the moderation database update is run (badge only; banning still needs the server).
+const OWNER_USERNAME="cashhwocky";
+const isModUser=id=>!!id&&(!!state.mods?.has(id)||profile(id)?.username===OWNER_USERNAME||(id===uid()&&state.me?.username===OWNER_USERNAME)||(state.person?.id===id&&state.person?.username===OWNER_USERNAME));
 const modBadge=id=>isModUser(id)?'<span class="mod-badge" title="Relay moderator">'+icon("shield",true)+'MOD</span>':"";
 const autoJoinTried=new Set();
 async function autoJoinGroups(){const me=uid();if(!me)return;const pend=state.conversations.filter(c=>c.kind==="group"&&myMembership(c)?.status==="pending"&&!autoJoinTried.has(c.id));if(!pend.length)return;
