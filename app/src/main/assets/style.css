@@ -669,3 +669,12 @@ html[data-bubble=outline] .lp-b{background:#0b0b0db3;border:1.5px solid #ffffff3
 .chat-head3 .chat-who small{margin-top:2px;font-size:12px;white-space:nowrap;overflow:hidden}
 .chat-head3 .gbtn{width:38px;height:38px;flex:none}
 .up-why{text-align:center;color:#8e8e93;font-size:12.5px;margin-top:10px}
+/* hold to react */
+#message-list [id^=msg-]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.rx-held .tl-body,.rx-held .bubble{transform:scale(.97);transition:transform .15s}
+.react-pop{position:fixed;z-index:30;display:flex;gap:2px;padding:6px;border-radius:26px;background:#1f1f23f2;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid #ffffff1a;box-shadow:0 14px 40px #000a;animation:rx-in .2s cubic-bezier(.16,1,.3,1)}
+.react-pop button{width:42px;height:42px;border-radius:50%;background:none;font-size:24px;display:grid;place-items:center;transition:transform .12s}
+.react-pop button:active{transform:scale(1.25)}
+.react-pop button.on{background:#ffffff1f}
+.react-pop .rx-more .icon{stroke:#fff}
+@keyframes rx-in{from{opacity:0;transform:translateY(6px) scale(.9)}to{opacity:1;transform:none}}

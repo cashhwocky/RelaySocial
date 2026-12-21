@@ -414,6 +414,20 @@ function renderPresence(el,here,typingIds,names){
   node.classList.remove("leaving");node.classList.toggle("typing",typingIds.includes(id));node.title=display(profile(id))+(typingIds.includes(id)?" is typing":" is here");}
  if(want.size)el.hidden=false;
 }
+// Hold a message to react.
+let rxTimer=null,rxStart=null,rxFired=false;
+function closeReactPop(){document.querySelector(".react-pop")?.remove();document.querySelector(".rx-held")?.classList.remove("rx-held");}
+function openReactPop(msgEl){closeReactPop();const id=msgEl.id.slice(4);const m=state.messages.find(x=>x.id===id);if(!m||legacyHistory)return;
+ hap("long");msgEl.classList.add("rx-held");const mine=messageReactions.find(r=>r.message_id===id&&r.user_id===uid())?.emoji;
+ const pop=document.createElement("div");pop.className="react-pop";pop.innerHTML=MESSAGE_EMOJIS.map(e=>'<button class="'+(mine===e?"on":"")+'" data-action="react-message" data-id="'+esc(id+"|"+e)+'">'+e+'</button>').join("")+'<button class="rx-more" data-action="message-options" data-id="'+esc(id)+'" aria-label="More">'+icon("more",true)+'</button>';
+ document.body.appendChild(pop);const r=(msgEl.querySelector(".tl-body,.bubble")||msgEl).getBoundingClientRect(),w=pop.offsetWidth,h=pop.offsetHeight;
+ let top=r.top-h-8;if(top<60)top=r.bottom+8;pop.style.top=Math.round(top)+"px";pop.style.left=Math.round(Math.max(8,Math.min(innerWidth-w-8,r.left)))+"px";}
+document.addEventListener("pointerdown",e=>{if(!e.target.closest?.(".react-pop"))closeReactPop();const el=e.target.closest?.("#message-list [id^=msg-]");if(!el||e.target.closest("button,a,video,audio,.flick-tile"))return;rxFired=false;rxStart={x:e.clientX,y:e.clientY};clearTimeout(rxTimer);rxTimer=setTimeout(()=>{rxFired=true;openReactPop(el);},420);},true);
+document.addEventListener("pointermove",e=>{if(rxStart&&Math.hypot(e.clientX-rxStart.x,e.clientY-rxStart.y)>10){clearTimeout(rxTimer);rxStart=null;}},true);
+["pointerup","pointercancel"].forEach(n=>document.addEventListener(n,()=>{clearTimeout(rxTimer);rxStart=null;},true));
+document.addEventListener("click",e=>{if(rxFired&&e.target.closest?.("#message-list")){rxFired=false;e.preventDefault();e.stopPropagation();return;}if(e.target.closest?.(".react-pop button"))setTimeout(closeReactPop,0);},true);
+document.addEventListener("contextmenu",e=>{if(e.target.closest?.("#message-list [id^=msg-]"))e.preventDefault();});
+document.addEventListener("scroll",()=>closeReactPop(),true);
 let heartbeatAt=0,presenceAt=0,presenceCid=null,presenceSeen=new Map(),presenceVals=new Map();
 function hasLockedUnread(cid){const mine=state.members.find(x=>x.conversation_id===cid&&x.user_id===uid());return state.messages.some(m=>m.conversation_id===cid&&m.textLocked&&m.sender_id!==uid()&&new Date(m.created_at)>new Date(mine?.last_read_at||0));}
 let typingInterval=null,typingTimeout=null,typingChat=null,typingSent=0,typingReceiveBusy=false;
