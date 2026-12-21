@@ -296,8 +296,13 @@ const newMomentList=()=>momentsList().filter(p=>!viewedPost(p.id));
 function sparkTag(c){const sp=state.sparks.get(c?.id);return sp?'<span class="spark'+(sp.ends_soon?" soon":"")+'">⚡'+sp.days+(sp.ends_soon?' <i>⏳</i>':"")+'</span>':"";}
 async function loadHome(force=false){
  if(homeJob)return homeJob;
- const job=fetchHome(force);homeJob=job;try{return await job;}finally{if(homeJob===job)homeJob=null;}
+ const job=fetchHome(force);homeJob=job;try{const r=await job;void autoJoinGroups();return r;}finally{if(homeJob===job)homeJob=null;}
 }
+// Groups have no invite step: if a friend put you in a group, the app joins it for you.
+const autoJoinTried=new Set();
+async function autoJoinGroups(){const me=uid();if(!me)return;const pend=state.conversations.filter(c=>c.kind==="group"&&myMembership(c)?.status==="pending"&&!autoJoinTried.has(c.id));if(!pend.length)return;
+ let joined=0;for(const c of pend){autoJoinTried.add(c.id);try{await api.rpc("respond_group",{p_conversation:c.id,p_accept:true});joined++;}catch{}}
+ if(joined&&uid()===me){await refreshAndRender().catch(()=>{});}}
 async function fetchHome(force=false){
  const owner=uid();if(!owner)return;
  const initial=!state.me;
@@ -998,7 +1003,7 @@ document.addEventListener("submit",e=>{
   else if(form.id==="gemma-form"){const q=String(data.get("question")||"").trim();if(!q||gemmaRequest||gemmaState.busy)return;const id=crypto.randomUUID();if(!window.RelayNative?.askGemma?.(id,q))throw new Error("Gemma is not ready. Try again.");gemmaRequest=id;gemmaRows.push({mine:true,text:q});gemmaRecent=true;gemmaState=getGemmaStatus();render();}
   else if(form.id==="friend-search"){await peopleSearch(String(data.get("username")),true);}
   else if(form.id==="new-chat-form"){const ids=data.getAll("friend");if(!ids.length)throw new Error("Choose at least one friend.");const id=await api.rpc("create_chat",{p_users:ids,p_name:String(data.get("name"))});hideSheet();await loadHome();await openChat(id);}
-  else if(form.id==="add-members-form"){const ids=data.getAll("friend"),cid=String(data.get("cid"));if(!ids.length)throw new Error("Pick at least one friend.");try{await api.rpc("add_group_members",{p_conversation:cid,p_users:ids});}catch(e){if(/add_group_members|could not find the function|PGRST202/i.test(e.message))throw new Error("Adding members needs the latest database update (migration 0015).");throw e;}hideSheet();await loadHome(true);if(state.chat?.id===cid){state.chat=state.conversations.find(x=>x.id===cid)||state.chat;}hap("confirm");toast(ids.length===1?"Added to the group":"Added "+ids.length+" people");if(state.view==="chat")refreshChatHead();}
+  else if(form.id==="add-members-form"){const ids=data.getAll("friend"),cid=String(data.get("cid"));if(!ids.length)throw new Error("Pick at least one friend.");try{await api.rpc("add_group_members",{p_conversation:cid,p_users:ids});}catch(e){if(/add_group_members|could not find the function|PGRST202/i.test(e.message))throw new Error("Adding people to an existing group isn’t switched on yet. For now, start a new group with everyone.");throw e;}hideSheet();await loadHome(true);if(state.chat?.id===cid){state.chat=state.conversations.find(x=>x.id===cid)||state.chat;}hap("confirm");toast(ids.length===1?"Added to the group":"Added "+ids.length+" people");if(state.view==="chat")refreshChatHead();}
   else if(form.id==="claim-form"){const username=String(data.get("username")).toLowerCase().trim();if(!C.validName(username))throw new Error("Username: 3–24 letters, numbers or underscores.");await api.account({action:"claim",username,display_name:String(data.get("display_name")).trim(),age_confirmed:data.get("age")!==null});await api.refresh();await afterSignIn();}
   else if(form.id==="username-form"){const username=String(data.get("username")).toLowerCase().trim();if(!C.validName(username))throw new Error("Username: 3–24 letters, numbers or underscores.");await api.account({action:"rename",username});await api.refresh().catch(()=>{});state.me={...state.me,username};hideSheet();hap("confirm");toast("You’re now @"+username);render();}
   else if(form.id==="delete-account-form"){if(String(data.get("confirm")).toLowerCase().trim()!==state.me.username)throw new Error("Type your username exactly to confirm.");await api.account({action:"delete",confirm:state.me.username});hideSheet();if(callsController.active)await callsController.leave();await removeWebPush().catch(()=>{});api.clear();stopSession();try{localStorage.removeItem("relay-prefs");}catch{}state.authStage="welcome";authScreen();toast("Your account was deleted.");}
