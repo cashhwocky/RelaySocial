@@ -794,3 +794,137 @@ html.reduce-motion .mod-fx{display:none}
 .you2.is-mod .hero-av{position:relative}
 .you2.is-mod .hero-av:before{content:"";position:absolute;inset:-12px;border-radius:50%;background:conic-gradient(from var(--a,0deg),#ffd76a,#ff6a3d,#ff3d8b,#9b7bff,#3ee0a0,#ffd76a);animation:mod-spin 5s linear infinite;-webkit-mask:radial-gradient(farthest-side,#0000 calc(100% - 5px),#000 calc(100% - 4px));mask:radial-gradient(farthest-side,#0000 calc(100% - 5px),#000 calc(100% - 4px))}
 .you2.is-mod .stats>span{border:1px solid #ffd76a33;background:linear-gradient(180deg,#ffd76a12,#ffffff06)}
+
+/* ================= Dock styles ================= */
+.dock .tl{display:none}
+/* Island: one pill, round camera in the middle */
+html[data-dock=island] #relay-dock.dock{gap:0;padding:5px;border-radius:34px;background:#151518eb;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border:1px solid #ffffff16;box-shadow:0 14px 40px #000b}
+html[data-dock=island] .dock .pill{background:none;border:0;box-shadow:none;backdrop-filter:none;height:56px;padding:0 2px}
+html[data-dock=island] .dock .capbtn{width:58px;height:58px;border-radius:50%;transform:none;margin:0 4px;box-shadow:0 6px 18px #ff3d8b55}
+html[data-dock=island] .dock .capbtn .icon{transform:none}
+html[data-dock=island] .dock .tab.on{background:#ffffff14}
+/* Glass bar: full width, labels, raised camera */
+html[data-dock=glass] #relay-dock.dock{left:12px;right:12px;transform:none;height:70px;justify-content:space-around;gap:0;border-radius:28px;padding:0 4px;background:linear-gradient(180deg,#ffffff1a,#ffffff0a);backdrop-filter:blur(26px) saturate(170%);-webkit-backdrop-filter:blur(26px) saturate(170%);border:1px solid #ffffff24;box-shadow:inset 0 1px 0 #ffffff2a,0 18px 40px #000a}
+html[data-dock=glass] .dock .pill{flex:1;justify-content:space-around;background:none;border:0;box-shadow:none;backdrop-filter:none;height:70px;padding:0}
+html[data-dock=glass] .dock .tab{flex-direction:column;display:flex;align-items:center;justify-content:center;gap:2px;width:60px;height:58px;border-radius:18px;background:none}
+html[data-dock=glass] .dock .tl{display:block;font-size:10.5px;font-weight:700;letter-spacing:.2px}
+html[data-dock=glass] .dock .tab .avatar{width:24px;height:24px}
+html[data-dock=glass] .dock .tab.on{color:var(--accent);background:none}
+html[data-dock=glass] .dock .tab.on .icon{filter:drop-shadow(0 0 8px var(--accent))}
+html[data-dock=glass] .dock .capbtn{width:60px;height:60px;border-radius:50%;transform:translateY(-20px);border:4px solid #0b0b0d;box-shadow:0 10px 26px #ff3d8b66}
+html[data-dock=glass] .dock .capbtn .icon{transform:none}
+html[data-dock=glass] .dock .capbtn .tl{display:none}
+/* Neon */
+html[data-dock=neon] #relay-dock.dock{gap:0;padding:6px 8px;border-radius:24px;background:#050507f2;border:1px solid var(--accent);box-shadow:0 0 0 1px #000,0 0 22px color-mix(in srgb,var(--accent) 45%,transparent),inset 0 0 18px color-mix(in srgb,var(--accent) 18%,transparent)}
+html[data-dock=neon] .dock .pill{background:none;border:0;box-shadow:none;backdrop-filter:none;height:54px;padding:0}
+html[data-dock=neon] .dock .tab{border-radius:14px;color:#ffffff66;position:relative}
+html[data-dock=neon] .dock .tab.on{background:none;color:var(--accent)}
+html[data-dock=neon] .dock .tab.on .icon{filter:drop-shadow(0 0 6px var(--accent)) drop-shadow(0 0 14px var(--accent))}
+html[data-dock=neon] .dock .tab.on:after{display:block;content:"";position:absolute;bottom:2px;left:30%;right:30%;height:3px;border-radius:2px;background:var(--accent);box-shadow:0 0 10px var(--accent)}
+html[data-dock=neon] .dock .capbtn{width:54px;height:54px;border-radius:16px;transform:none;margin:0 6px;background:transparent;border:2px solid var(--accent);box-shadow:0 0 16px color-mix(in srgb,var(--accent) 60%,transparent),inset 0 0 12px color-mix(in srgb,var(--accent) 35%,transparent)}
+html[data-dock=neon] .dock .capbtn .icon{transform:none;stroke:var(--accent);filter:drop-shadow(0 0 6px var(--accent))}
+/* Bubbles: every icon is its own floating bubble */
+html[data-dock=bubbles] #relay-dock.dock{gap:10px;background:none}
+html[data-dock=bubbles] .dock .pill{background:none;border:0;box-shadow:none;backdrop-filter:none;gap:10px;padding:0;height:auto}
+html[data-dock=bubbles] .dock .tab{width:52px;height:52px;border-radius:50%;background:#1a1a1ef0;border:1px solid #ffffff16;box-shadow:0 10px 24px #000a;backdrop-filter:blur(14px)}
+html[data-dock=bubbles] .dock .tab.on{background:var(--grad);color:var(--ink);transform:translateY(-6px)}
+html[data-dock=bubbles] .dock .tab.on .icon{stroke:var(--ink)}
+html[data-dock=bubbles] .dock .capbtn{width:62px;height:62px;border-radius:50%;transform:translateY(-4px)}
+html[data-dock=bubbles] .dock .capbtn .icon{transform:none}
+/* Floating: just icons on a soft glow, no bar */
+html[data-dock=floating] #relay-dock.dock{gap:4px;background:radial-gradient(60% 120% at 50% 100%,#000e,#0000);padding:10px 16px 0;border-radius:0}
+html[data-dock=floating] .dock .pill{background:none;border:0;box-shadow:none;backdrop-filter:none;height:54px;padding:0}
+html[data-dock=floating] .dock .tab{background:none;color:#ffffff88;filter:drop-shadow(0 2px 6px #000)}
+html[data-dock=floating] .dock .tab.on{background:none;color:#fff}
+html[data-dock=floating] .dock .tab.on:after{display:block;content:"";position:absolute;bottom:2px;left:calc(50% - 3px);width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent)}
+html[data-dock=floating] .dock .tab{position:relative}
+html[data-dock=floating] .dock .capbtn{width:50px;height:50px;border-radius:17px;margin:0 6px}
+
+/* ================= App styles ================= */
+html[data-style=neon]{--surface:#0b0b10}
+html[data-style=neon] h1,html[data-style=neon] .c2top h1{text-shadow:0 0 18px color-mix(in srgb,var(--accent) 70%,transparent)}
+html[data-style=neon] .sgroup,html[data-style=neon] .s-profile,html[data-style=neon] .pf-stats>div,html[data-style=neon] .stats>span{border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);box-shadow:inset 0 0 18px color-mix(in srgb,var(--accent) 10%,transparent)}
+html[data-style=neon] .c2row .crow-main{border-bottom-color:color-mix(in srgb,var(--accent) 22%,transparent)}
+html[data-style=neon] .open-pill,html[data-style=neon] .pf-btn.grad,html[data-style=neon] .btn.grad{box-shadow:0 0 16px color-mix(in srgb,var(--accent) 60%,transparent)}
+html[data-style=neon] .stag2 i{box-shadow:0 0 8px currentColor}
+html[data-style=neon] .avatar{box-shadow:0 0 0 1.5px color-mix(in srgb,var(--accent) 55%,transparent),0 0 14px color-mix(in srgb,var(--accent) 25%,transparent)}
+html[data-style=glass]{--surface:#ffffff10}
+html[data-style=glass] body:before{content:"";position:fixed;inset:-20%;z-index:-2;background:radial-gradient(30% 25% at 20% 20%,color-mix(in srgb,var(--accent) 45%,transparent),transparent 70%),radial-gradient(30% 25% at 80% 30%,#7b5bff55,transparent 70%),radial-gradient(35% 30% at 50% 85%,#ff3d8b40,transparent 70%),#06060a;animation:aurora-drift 18s ease-in-out infinite alternate;filter:blur(20px)}
+@keyframes aurora-drift{to{transform:translate(4%,-3%) rotate(8deg) scale(1.08)}}
+html[data-style=glass] .screen:not(.chat-screen):not(.camera-screen):not(.call-screen):before{background:transparent!important}
+html[data-style=glass] .sgroup,html[data-style=glass] .s-profile,html[data-style=glass] .c2list,html[data-style=glass] .pf-stats,html[data-style=glass] .stats>span{background:linear-gradient(180deg,#ffffff16,#ffffff08);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);border:1px solid #ffffff1e;box-shadow:inset 0 1px 0 #ffffff22}
+html[data-style=glass] .c2list{border-radius:24px;padding:0 12px}
+html[data-style=glass] .pf-stats{border-radius:22px;padding:12px}
+html[data-style=chrome] h1,html[data-style=chrome] .c2top h1,html[data-style=chrome] .pf3 h1 .nm,html[data-style=chrome] .c2row b{background:linear-gradient(180deg,#fff 0%,#d9dbe3 38%,#8d909c 52%,#f4f5f8 70%,#a9acb6 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+html[data-style=chrome] .sgroup,html[data-style=chrome] .s-profile{background:linear-gradient(180deg,#24252b,#17181c);border:1px solid #ffffff1c;box-shadow:inset 0 1px 0 #ffffff26}
+html[data-style=chrome] .sq-ic{box-shadow:inset 0 1px 0 #ffffff66,inset 0 -2px 0 #0004}
+html[data-style=chrome] .dock .pill,html[data-style=chrome] #relay-dock.dock{box-shadow:inset 0 1px 0 #ffffff33,0 12px 30px #000b}
+html[data-style=mono]{--accent:#f2f2f4;--pink:#bdbdc4;--violet:#d1d1d6;--mint:#e5e5ea;--amber:#f2f2f4;--grad:linear-gradient(135deg,#ffffff,#c7c7cc 50%,#8e8e93);--ink:#000;--glow:#ffffff}
+html[data-style=mono] .screen:not(.chat-screen):not(.camera-screen):not(.call-screen):before{background:var(--bg)!important}
+html[data-style=soft]{--surface:#1c1c23;--bg:#121216}
+html[data-style=soft] .sgroup,html[data-style=soft] .s-profile,html[data-style=soft] .plus-card{border-radius:30px}
+html[data-style=soft] .c2row .crow-main{border-bottom:0;margin-bottom:6px;background:var(--surface);border-radius:22px;padding:10px 12px}
+html[data-style=soft] .dock .pill{border-radius:24px}
+html[data-style=soft] h1,html[data-style=soft] .c2top h1{font-weight:700;letter-spacing:-.6px}
+/* previews in Look & feel */
+.style-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.style-opt{background:none;padding:0;color:#fff;display:flex;flex-direction:column;align-items:center;gap:6px;font-weight:700}
+.style-opt small{font-size:11.5px}
+.style-opt.on .dock-prev,.style-opt.on .app-prev{box-shadow:0 0 0 2px var(--accent)}
+.dock-prev{width:100%;height:56px;border-radius:16px;background:#0f0f12;border:1px solid #ffffff14;display:flex;align-items:center;justify-content:center;gap:4px;padding:0 6px}
+.dock-prev i{width:12px;height:12px;border-radius:4px;background:#ffffff55}
+.dock-prev u{width:18px;height:18px;border-radius:6px;background:var(--grad);transform:rotate(-8deg)}
+.dp-island{background:#0f0f12}.dp-island i,.dp-island u{border-radius:50%}.dp-island:before{content:""}
+.dp-glass{background:linear-gradient(180deg,#ffffff1c,#ffffff08);gap:9px}.dp-glass u{border-radius:50%;transform:translateY(-8px)}
+.dp-neon{background:#000;border-color:var(--accent);box-shadow:inset 0 0 10px color-mix(in srgb,var(--accent) 30%,transparent)}.dp-neon i{background:var(--accent);opacity:.5}.dp-neon u{background:none;border:1.5px solid var(--accent)}
+.dp-bubbles i{width:14px;height:14px;border-radius:50%;background:#2a2a30;border:1px solid #ffffff22}.dp-bubbles u{border-radius:50%}
+.dp-floating{background:linear-gradient(#0f0f12,#000)}.dp-floating i{background:#ffffffaa;width:10px;height:10px}
+.app-prev{width:100%;height:72px;border-radius:16px;background:#0b0b0d;border:1px solid #ffffff14;padding:8px;display:flex;flex-direction:column;gap:5px;position:relative;overflow:hidden}
+.app-prev i{width:55%;height:9px;border-radius:4px;background:#fff}
+.app-prev b{width:100%;height:12px;border-radius:5px;background:#1f1f24}
+.app-prev em{position:absolute;right:8px;bottom:8px;width:16px;height:16px;border-radius:6px;background:var(--grad);transform:rotate(-8deg)}
+.ap-neon{border-color:var(--accent)}.ap-neon i{background:var(--accent);box-shadow:0 0 8px var(--accent)}.ap-neon b{border:1px solid color-mix(in srgb,var(--accent) 40%,transparent);background:none}
+.ap-glass{background:radial-gradient(60% 60% at 20% 20%,#ff6a3d55,transparent),radial-gradient(60% 60% at 80% 60%,#7b5bff55,transparent),#08080c}.ap-glass b{background:#ffffff1a}
+.ap-chrome i{background:linear-gradient(180deg,#fff,#8d909c 55%,#eee)}.ap-chrome b{background:linear-gradient(180deg,#2a2b31,#18191d)}
+.ap-mono em{background:linear-gradient(135deg,#fff,#8e8e93)}
+.ap-soft{background:#121216}.ap-soft b{background:#1c1c23;border-radius:8px;height:14px}
+
+/* ================= Owner (@cashhwocky) ================= */
+.owner-mini{margin-left:4px;font-size:.85em;display:inline-block;animation:own-bob 2.4s ease-in-out infinite}
+.owner-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:9px;background:linear-gradient(110deg,#ffe39a,#ffb547 30%,#fff3c4 45%,#ffb547 60%,#ff8a3d);background-size:250% 100%;animation:own-shine 3s linear infinite;color:#2a1604;font-size:11px;font-weight:900;letter-spacing:.8px;box-shadow:0 4px 14px #ffb54766}
+.owner-line{display:flex;align-items:center;justify-content:inherit;gap:8px;margin-top:8px;font-size:12.5px;font-weight:700;color:#ffe7a8}
+.you2 .owner-line{justify-content:center}
+@keyframes own-shine{to{background-position:-250% 0}}
+@keyframes own-bob{50%{transform:translateY(-2px) rotate(-6deg)}}
+.is-owner h1 .nm{background:linear-gradient(100deg,#fff 0%,#ffe7a8 20%,#ff9a6a 35%,#ff6ad5 50%,#9b7bff 65%,#7cd8ff 80%,#fff 100%);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:own-shine 6s linear infinite}
+.you2.is-owner h1,.pf3.is-owner h1{background:none!important;-webkit-text-fill-color:initial;color:#fff}
+.own-aurora{position:fixed;left:-30%;right:-30%;top:-20%;height:70%;z-index:0;pointer-events:none;background:radial-gradient(30% 40% at 25% 40%,#ffb54755,transparent 70%),radial-gradient(30% 40% at 55% 30%,#ff3d8b44,transparent 70%),radial-gradient(30% 40% at 80% 45%,#9b7bff55,transparent 70%);filter:blur(30px);animation:aurora-drift 12s ease-in-out infinite alternate}
+.own-stars{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden}
+.own-stars i{position:absolute;top:var(--y);left:-20%;width:90px;height:2px;border-radius:2px;background:linear-gradient(90deg,#0000,#fff);opacity:0;transform:rotate(-18deg);animation:own-star 8.5s linear var(--t) infinite}
+.own-stars i:after{content:"";position:absolute;right:-2px;top:-2px;width:6px;height:6px;border-radius:50%;background:#fff;box-shadow:0 0 10px #fff}
+@keyframes own-star{0%{transform:translate(0,0) rotate(-18deg);opacity:0}3%{opacity:1}14%{transform:translate(150vw,-48vw) rotate(-18deg);opacity:0}100%{opacity:0;transform:translate(150vw,-48vw) rotate(-18deg)}}
+.is-owner .hero-av,.is-owner .pf-art{position:relative}
+.own-orbit{position:absolute;inset:-26px;border-radius:50%;pointer-events:none;animation:own-spin 9s linear infinite;z-index:3}
+.own-orbit i{position:absolute;font-style:normal;font-size:20px;filter:drop-shadow(0 3px 6px #000a);animation:own-spin 9s linear infinite reverse}
+.own-orbit i:nth-child(1){left:50%;top:-6px;margin-left:-10px}.own-orbit i:nth-child(2){right:-6px;top:50%;margin-top:-12px}.own-orbit i:nth-child(3){left:50%;bottom:-6px;margin-left:-10px}.own-orbit i:nth-child(4){left:-6px;top:50%;margin-top:-12px}
+@keyframes own-spin{to{transform:rotate(360deg)}}
+.own-crown{position:absolute;left:50%;top:-34px;transform:translateX(-50%) rotate(-10deg);font-size:38px;z-index:4;filter:drop-shadow(0 6px 10px #000a);animation:own-crown 2.8s ease-in-out infinite;pointer-events:none}
+@keyframes own-crown{50%{transform:translateX(-50%) translateY(-6px) rotate(6deg)}}
+.pf-art .own-crown{left:46%;top:-30px;font-size:32px}
+.own-pulse{position:absolute;inset:-4px;border-radius:50%;border:2px solid #ffd76a;opacity:0;animation:own-pulse 2.6s ease-out infinite;pointer-events:none}
+.own-pulse.p2{animation-delay:1.3s}
+.pf-art .own-pulse{border-radius:38px}
+@keyframes own-pulse{0%{transform:scale(.95);opacity:.8}100%{transform:scale(1.35);opacity:0}}
+.own-confetti{position:fixed;z-index:60;border-radius:2px;pointer-events:none}
+html.reduce-motion .own-orbit,html.reduce-motion .own-stars,html.reduce-motion .own-pulse{display:none}
+.is-owner .content{position:relative;z-index:1}
+html[data-style=glass]{background:#06060a}
+html[data-style=glass] body{background:transparent!important}
+html[data-style=neon]{--bg:#030306}
+html[data-style=neon] .screen:not(.chat-screen):not(.camera-screen):not(.call-screen):before{background:linear-gradient(color-mix(in srgb,var(--accent) 10%,transparent) 1px,transparent 1px) 0 0/100% 34px,radial-gradient(80% 30% at 50% 0%,color-mix(in srgb,var(--accent) 28%,transparent),transparent 70%),var(--bg)!important}
+html[data-style=neon] .c2row .avb .avatar,html[data-style=neon] .c2row .avb .group-avatar{box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 70%,transparent),0 0 16px color-mix(in srgb,var(--accent) 45%,transparent)}
+html[data-style=neon] .c2row b{text-shadow:0 0 10px color-mix(in srgb,var(--accent) 45%,transparent)}
+html[data-style=neon] .v12chips .chip{background:transparent;border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);color:#fff}
+html[data-style=neon] .v12chips .chip.on{background:var(--accent);color:#000;box-shadow:0 0 14px var(--accent)}
+html[data-style=neon] .c2top .ring{box-shadow:0 0 16px var(--accent)}
+html[data-style=glass] .v12chips .chip{background:#ffffff14;backdrop-filter:blur(12px)}
