@@ -70,7 +70,7 @@ final class Updater {
     /** manual=true always reports a result to the page; otherwise at most every 6 hours and only when an update exists. */
     static void check(Context c, boolean manual, Js js) {
         long now = System.currentTimeMillis();
-        if (!manual && now - lastCheck < 6 * 3600_000L) return;
+        if (!manual && now - lastCheck < 20 * 60_000L) return;
         lastCheck = now;
         final Context app = c.getApplicationContext();
         new Thread(() -> {
@@ -84,12 +84,23 @@ final class Updater {
         }).start();
     }
 
-    static final String CHANNEL = "relay_updates";
+    static final int JOB_ID = 7310;
+    /** Hourly background update check that runs even when call/chat listeners are off. */
+    static void schedule(Context c) {
+        try {
+            android.app.job.JobScheduler js = c.getSystemService(android.app.job.JobScheduler.class);
+            if (js == null || js.getPendingJob(JOB_ID) != null) return;
+            js.schedule(new android.app.job.JobInfo.Builder(JOB_ID, new android.content.ComponentName(c, UpdateJobService.class))
+                    .setRequiredNetworkType(android.app.job.JobInfo.NETWORK_TYPE_ANY)
+                    .setPeriodic(60 * 60_000L).setPersisted(true).build());
+        } catch (Exception ignored) {}
+    }
+    static final String CHANNEL = "relay_updates_v2";
     /** Background check (from the call listener): posts one notification per new build. */
     static void notifyIfNew(Context c) {
         android.content.SharedPreferences st = SessionStore.settings(c);
         long now = System.currentTimeMillis();
-        if (now - st.getLong("update_bg_check", 0) < 6 * 3600_000L) return;
+        if (now - st.getLong("update_bg_check", 0) < 50 * 60_000L) return;
         st.edit().putLong("update_bg_check", now).apply();
         try {
             JSONObject info = fetchNewer(c);
@@ -98,11 +109,11 @@ final class Updater {
             if (st.getInt("update_notified", 0) >= build) return;
             if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
             android.app.NotificationManager nm = c.getSystemService(android.app.NotificationManager.class);
-            nm.createNotificationChannel(new android.app.NotificationChannel(CHANNEL, "App updates", android.app.NotificationManager.IMPORTANCE_DEFAULT));
+            nm.createNotificationChannel(new android.app.NotificationChannel(CHANNEL, "App updates", android.app.NotificationManager.IMPORTANCE_HIGH));
             PendingIntent open = PendingIntent.getActivity(c, 90, new Intent(c, MainActivity.class).setAction("com.relay.social.OPEN_UPDATE").putExtra("relay_open_update", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             android.app.Notification n = new android.app.Notification.Builder(c, CHANNEL)
                     .setSmallIcon(R.drawable.ic_relay_monochrome)
-                    .setContentTitle("Relay update available")
+                    .setContentTitle("Relay update required")
                     .setContentText("Build " + build + " is ready. Tap to update.")
                     .setColor(0xFFFF6A3D).setAutoCancel(true).setContentIntent(open).build();
             nm.notify(7301, n);

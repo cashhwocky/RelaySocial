@@ -654,3 +654,18 @@ html[data-bubble=outline] .lp-b{background:#0b0b0db3;border:1.5px solid #ffffff3
 .pres-bubble .typing-dots i{background:#ffffffcc}
 @keyframes pres-in{from{opacity:0;transform:translateY(10px) scale(.8)}to{opacity:1;transform:none}}
 @keyframes pres-bob{0%,100%{transform:rotate(-6deg) translateY(0)}50%{transform:rotate(-6deg) translateY(-3px)}}
+.pres{transition:opacity .25s ease,transform .25s ease}
+.pres.leaving{opacity:0;transform:translateY(8px) scale(.85)}
+.pres-bubble{opacity:0;transform:scale(.6) translateX(-6px);transform-origin:left bottom;transition:opacity .2s ease,transform .25s cubic-bezier(.16,1,.3,1);max-width:0;padding-left:0;padding-right:0;overflow:hidden}
+.pres.typing .pres-bubble{opacity:1;transform:none;max-width:80px;padding-left:11px;padding-right:11px}
+/* chat header: one row */
+.chat-head3{padding:calc(6px + var(--sat)) 10px 10px}
+.chat-head3 .ch-row{gap:6px}
+.chat-head3 .chat-who{margin-top:0;flex:1;min-width:0;gap:10px;padding:0 2px}
+.chat-head3 .cw-av .avatar,.chat-head3 .cw-av .group-avatar{width:42px;height:42px}
+.chat-head3 .cw-av .pet-buddy.s{width:26px;height:26px;right:-16px;bottom:-5px}
+.chat-head3 .cw-av:has(.pet-buddy){margin-right:12px}
+.chat-head3 .chat-who b{font-size:18px;letter-spacing:-.4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-head3 .chat-who small{margin-top:2px;font-size:12px;white-space:nowrap;overflow:hidden}
+.chat-head3 .gbtn{width:38px;height:38px;flex:none}
+.up-why{text-align:center;color:#8e8e93;font-size:12.5px;margin-top:10px}

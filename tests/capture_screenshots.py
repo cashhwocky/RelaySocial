@@ -259,11 +259,6 @@ with sync_playwright() as p:
     page.wait_for_selector('.person .hero')
     page.wait_for_timeout(900)
     page.screenshot(path=str(OUT/'11-profile.png'))
-    page.evaluate("window.RelayUpdateAvailable({build:42,current:41,size:4404019,notes:'• New: search people by name\\n• Public profiles with bios and photos\\n• Way more avatar options\\n• In-app updates'});window.RelayOpenUpdate()")
-    page.wait_for_selector('.update-screen')
-    page.wait_for_timeout(500)
-    page.screenshot(path=str(OUT/'12-update.png'))
-    page.locator('.update-screen [data-action=back]').first.click()
     page.wait_for_timeout(400)
     for _ in range(3):
         if page.locator('#relay-dock:not([hidden]) [data-id=chats]').count(): break
@@ -329,6 +324,10 @@ with sync_playwright() as p:
     page.get_by_role('button',name='Back',exact=True).click()
     page.get_by_role('button',name='Remove Gemma from recent chats').click()
     expect(page.get_by_role('button',name='Gemma AI')).to_be_visible()
+    page.evaluate("window.RelayUpdateAvailable({build:42,current:41,size:4404019,notes:'• New: search people by name\\n• Public profiles with bios and photos\\n• Way more avatar options\\n• In-app updates'})")
+    page.wait_for_selector('.update-screen')
+    page.wait_for_timeout(500)
+    page.screenshot(path=str(OUT/'12-update.png'))
     browser.close()
 print('Captured screenshots:', ', '.join(x.name for x in sorted(OUT.glob('*.png'))))
 

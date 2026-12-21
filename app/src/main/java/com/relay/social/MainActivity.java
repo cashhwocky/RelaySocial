@@ -161,6 +161,7 @@ public final class MainActivity extends Activity {
         });
         if(Build.VERSION.SDK_INT>=26)web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT,false);
         CallService.activity=new WeakReference<>(this);
+        Updater.schedule(this);
         handleCallIntent(getIntent());
         web.loadUrl(APP_URL);
     }
@@ -296,6 +297,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void setSpeaker(boolean on){CallService.setSpeaker(MainActivity.this,on);}
         @JavascriptInterface public String takePendingCall(){String p=pendingCall;pendingCall="";return p;}
         @JavascriptInterface public void dismissRinging(String id){RingService.send(MainActivity.this,RingService.ACTION_DISMISS,id);}
+        @JavascriptInterface public void openReleasePage(){runOnUiThread(()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/cashhwocky/RelaySocial/releases/latest")));}catch(Exception ignored){}});}
         @JavascriptInterface public String takeOAuth(){String p=pendingOAuth;pendingOAuth="";return p;}
         @JavascriptInterface public boolean openAuth(String url){
             Uri u;try{u=Uri.parse(url);}catch(Exception e){return false;}
