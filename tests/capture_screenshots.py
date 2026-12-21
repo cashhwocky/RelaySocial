@@ -116,6 +116,12 @@ def intercept(route):
         if p.endswith('/profiles') and 'id' in q: value=[x for x in value if x['id']==q['id'][0][3:]]
         if p.endswith('/conversation_members') and 'conversation_id' in q: value=[x for x in value if x['conversation_id']==q['conversation_id'][0][3:]]
     route.fulfill(status=200,headers=headers,content_type='application/json',body=json.dumps(value))
+def wait_js(page,expr,timeout=15000):
+    # page.wait_for_function compiles the string inside the page, which the app's CSP (no unsafe-eval) blocks.
+    end=page.evaluate("Date.now()")+timeout
+    while not page.evaluate(expr):
+        if page.evaluate("Date.now()")>end: raise TimeoutError('Timed out waiting for: '+expr)
+        page.wait_for_timeout(100)
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH') or None,headless=True,args=['--no-sandbox'])
     page=browser.new_page(viewport={'width':393,'height':846},device_scale_factor=2,is_mobile=True,has_touch=True)
@@ -152,7 +158,7 @@ with sync_playwright() as p:
     page.locator('#message-list').evaluate('(el)=>{el.scrollTop=0}')
     page.locator('#message-input').focus()
     page.wait_for_timeout(650)
-    page.wait_for_function("(()=>{const el=document.getElementById('message-list');return el.scrollHeight-el.clientHeight-el.scrollTop<3})()")
+    wait_js(page,"(()=>{const el=document.getElementById('message-list');return el.scrollHeight-el.clientHeight-el.scrollTop<3})()")
     page.locator('#message-input').blur()
     page.set_viewport_size({'width':393,'height':846})
     page.wait_for_timeout(300)
@@ -193,7 +199,7 @@ with sync_playwright() as p:
     page.locator('#zoom-in').click()
     expect(page.locator('#zoom-value')).to_have_text('2×')
     page.locator('.camera-preview').click(position={'x':130,'y':240})
-    page.wait_for_function("window.fixtureFocus?.pointsOfInterest?.length===1")
+    wait_js(page,"window.fixtureFocus?.pointsOfInterest?.length===1")
     expect(page.locator('.camera-focus-ring')).to_be_visible()
     assert page.evaluate('window.fixtureFocus.focusMode.exact')=='single-shot'
     # A real two-contact gesture cannot be mistaken for a double-tap.
