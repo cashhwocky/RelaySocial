@@ -937,3 +937,11 @@ html[data-style=glass] body:before{animation:none;filter:none}
 .you2.is-mod .hero-av{animation:none}
 .is-owner h1 .nm,.owner-badge{animation-duration:9s}
 .own-stars i{animation-duration:11s}
+/* lag fix: only 3 cheap transform animations on the owner profile, nothing animated anywhere else */
+.owner-mini{animation:none}
+.owner-badge{animation:none;background-position:30% 0}
+.is-owner h1 .nm{animation:none;background-position:20% 0}
+.mod-fx,.own-stars,.own-pulse{display:none!important}
+.mod-fx i,.own-stars i,.own-orbit,.own-orbit i,.own-crown,.own-pulse,.pet-buddy{will-change:auto}
+.own-orbit,.own-orbit i{animation-duration:14s}
+.own-aurora{position:absolute;height:520px;top:-120px}
