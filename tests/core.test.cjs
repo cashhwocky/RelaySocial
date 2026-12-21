@@ -1,0 +1,13 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const C=require('../app/src/main/assets/core.js');
+const uid='00000000-0000-4000-8000-000000000001';
+const config={url:'https://example.invalid',publishableKey:'test'};
+const session={access_token:'test-token',refresh_token:'refresh-token',expires_in:3600,user:{id:uid}};
+test('escapes user content',()=>assert.equal(C.escapeHtml('<img onerror="x"> & \'hello\''),'&lt;img onerror=&quot;x&quot;&gt; &amp; &#39;hello&#39;'));
+test('normalizes avatar data and refuses style injection',()=>{const a=C.normalizeAvatar({hairStyle:'bad',hair:'red;display:none',shirt:'#dbafed',accessory:'glasses'});assert.equal(a.hairStyle,'wave');assert.equal(a.hair,C.avatarDefaults.hair);assert.equal(a.shirt,'#dbafed');assert.equal(a.accessory,'glasses');});
+test('validates usernames and UUIDs',()=>{assert(C.validName('relay_friend'));assert(!C.validName('bad@name'));assert(!C.validName('a'));assert(C.validUUID(uid));assert(!C.validUUID('bad'));assert.equal(C.emailFor('RELAY'),'relay@relay-social.invalid');});
+test('normalizes MIME types and encodes object path',()=>{assert.equal(C.cleanMime('audio/webm; codecs=opus'),'audio/webm');assert.equal(C.storagePath('chat/a b/file.png'),'chat/a%20b/file.png');});
+test('login and authenticated REST request',async()=>{const seen=[];const api=new C.Api(config,async(url,opts)=>{seen.push({url,opts});return new Response(JSON.stringify(seen.length===1?session:[]),{status:200});});await api.login('relay_friend','a-secure-test-password');await api.get('profiles',{id:'eq.'+uid});assert.equal(JSON.parse(seen[0].opts.body).email,'relay_friend@relay-social.invalid');assert.equal(seen[0].opts.headers.Authorization,undefined);assert.equal(seen[1].opts.headers.Authorization,'Bearer test-token');assert.equal(seen[1].opts.headers.apikey,'test');});
+test('refreshes expired access token',async()=>{let paths=[];const api=new C.Api(config,async(url,opts)=>{paths.push(url);return new Response(JSON.stringify(paths.length===1?{...session,access_token:'new'}:[]),{status:200});});api.session={...session,expires_at:1};await api.get('profiles');assert(paths[0].includes('grant_type=refresh_token'));assert.equal(api.session.access_token,'new');});
+test('rejects unsupported or oversized attachments',async()=>{const api=new C.Api(config,()=>assert.fail('No request should be sent'));await assert.rejects(api.upload({type:'text/html',size:0},'post/a'),/isn't supported/);await assert.rejects(api.upload({type:'image/png',size:21*1024*1024},'post/a'),/20 MB/);});
