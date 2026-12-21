@@ -6,10 +6,18 @@ const validName=v=>/^[a-z0-9_]{3,24}$/.test(v);
 const validUUID=v=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const emailFor=v=>v.toLowerCase().trim()+"@relay-social.invalid";
 const color=(v,d)=>/^#[0-9a-f]{6}$/i.test(v||"")?v:d;
-const avatarDefaults={skin:"#c68e6a",hair:"#332424",hairStyle:"wave",shirt:"#a68df2",background:"#594674",accessory:"none",expression:"smile"};
+const AV_OPTIONS={faceShape:["round","oval","square","heart"],hairStyle:["wave","crop","bun","curls","side","buzz","long","afro","braids","spiky","ponytail","bald"],eyes:["normal","happy","wink","sleepy","lashes","wide"],brows:["soft","bold","raised","none"],mouth:["smile","grin","open","smirk","neutral","tongue"],facialHair:["none","stubble","mustache","beard","goatee"],glasses:["none","round","square","sunnies","star"],hat:["none","cap","beanie","bucket","headband","crown"],earrings:["none","studs","hoops"],outfit:["tee","hoodie","jacket","jersey","turtleneck"],accessory:["none","glasses","round","cap"],expression:["smile","neutral","happy"]};
+const avatarDefaults={skin:"#c68e6a",hair:"#332424",hairStyle:"wave",shirt:"#a68df2",background:"#594674",accessory:"none",expression:"smile",faceShape:"round",eyes:"normal",eyeColor:"#2b222b",brows:"soft",mouth:"smile",facialHair:"none",glasses:"none",hat:"none",hatColor:"#ff6a3d",earrings:"none",outfit:"tee",freckles:false,blush:false};
 const normalizeAvatar=(v={})=>{
  if(!v||typeof v!=="object")v={};
- return {skin:color(v.skin,avatarDefaults.skin),hair:color(v.hair,avatarDefaults.hair),shirt:color(v.shirt,avatarDefaults.shirt),background:color(v.background,avatarDefaults.background),hairStyle:["wave","crop","bun","curls","side"].includes(v.hairStyle)?v.hairStyle:"wave",accessory:["none","glasses","round","cap"].includes(v.accessory)?v.accessory:"none",expression:["smile","neutral","happy"].includes(v.expression)?v.expression:"smile"};
+ const pick=(k)=>AV_OPTIONS[k].includes(v[k])?v[k]:avatarDefaults[k];
+ const legacyMouth={smile:"smile",neutral:"neutral",happy:"grin"}[v.expression];
+ const legacyGlasses={glasses:"square",round:"round"}[v.accessory];
+ return {skin:color(v.skin,avatarDefaults.skin),hair:color(v.hair,avatarDefaults.hair),shirt:color(v.shirt,avatarDefaults.shirt),background:color(v.background,avatarDefaults.background),eyeColor:color(v.eyeColor,avatarDefaults.eyeColor),hatColor:color(v.hatColor,avatarDefaults.hatColor),
+  hairStyle:pick("hairStyle"),accessory:pick("accessory"),expression:pick("expression"),faceShape:pick("faceShape"),eyes:pick("eyes"),brows:pick("brows"),
+  mouth:AV_OPTIONS.mouth.includes(v.mouth)?v.mouth:(legacyMouth||"smile"),facialHair:pick("facialHair"),
+  glasses:AV_OPTIONS.glasses.includes(v.glasses)?v.glasses:(legacyGlasses||"none"),hat:AV_OPTIONS.hat.includes(v.hat)?v.hat:(v.accessory==="cap"?"cap":"none"),
+  earrings:pick("earrings"),outfit:pick("outfit"),freckles:v.freckles===true,blush:v.blush===true};
 };
 const MIME_EXT={"image/jpeg":"jpg","image/png":"png","image/webp":"webp","video/mp4":"mp4","video/webm":"webm","audio/webm":"webm","audio/mp4":"m4a","audio/mpeg":"mp3","audio/ogg":"ogg","audio/wav":"wav"};
 const cleanMime=type=>String(type||"").split(";")[0].toLowerCase();
@@ -74,7 +82,7 @@ class Api {
   this.media.set(path,promise);return promise;
  }
 }
-const exports={Api,escapeHtml,validName,validUUID,emailFor,normalizeAvatar,avatarDefaults,cleanMime,storagePath,wait};
+const exports={Api,escapeHtml,validName,validUUID,emailFor,normalizeAvatar,avatarDefaults,AV_OPTIONS,cleanMime,storagePath,wait};
 if(typeof module!=="undefined"&&module.exports)module.exports=exports;
 else global.RelayCore=exports;
 })(typeof window!=="undefined"?window:globalThis);

@@ -29,15 +29,30 @@ jobs:
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
       - name: Validate client JavaScript
         run: node --check app/src/main/assets/core.js && node --check app/src/main/assets/app.js && node --check app/src/main/assets/calls.js && node --check app/src/main/assets/worker.js && node --test tests/*.test.cjs
-      - name: Assemble debug APK
-        run: gradle --no-daemon :app:assembleDebug :app:lintDebug
+      - name: Load release signing key
+        env:
+          RELAY_KEYSTORE_BASE64: ${{ secrets.RELAY_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$RELAY_KEYSTORE_BASE64" ]; then
+            echo "$RELAY_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/relay.jks"
+            echo "RELAY_KEYSTORE_FILE=$RUNNER_TEMP/relay.jks" >> "$GITHUB_ENV"
+            echo "Signing with the Relay release key"
+          else
+            echo "::warning::No RELAY_KEYSTORE_BASE64 secret; signing with a throwaway debug key (in-app updates will not install over it)"
+          fi
+      - name: Assemble APK
+        env:
+          RELAY_KEYSTORE_PASSWORD: ${{ secrets.RELAY_KEYSTORE_PASSWORD }}
+          RELAY_KEY_PASSWORD: ${{ secrets.RELAY_KEY_PASSWORD }}
+          RELAY_KEY_ALIAS: ${{ vars.RELAY_KEY_ALIAS }}
+        run: gradle --no-daemon :app:assembleRelease :app:lintDebug -PrelayVersionCode=${{ github.run_number }}
       - name: Prepare APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk RelaySocial-0.5.0-alpha.apk && sha256sum RelaySocial-0.5.0-alpha.apk > SHA256SUMS.txt
+        run: cp app/build/outputs/apk/release/app-release.apk RelaySocial.apk && sha256sum RelaySocial.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: RelaySocial-Android-APK
           path: |
-            RelaySocial-0.5.0-alpha.apk
+            RelaySocial.apk
             SHA256SUMS.txt
       - name: Publish prerelease APK
         if: github.ref == 'refs/heads/main'
@@ -45,7 +60,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="alpha-${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" --target "$GITHUB_SHA" --latest --title "Relay Social 0.5.0 alpha (build ${GITHUB_RUN_NUMBER})" --notes "Android build. Debug-signed; 13+ alpha with private, accepted-friend messaging. In-app calling requires supported network connectivity. Not a production release." RelaySocial-0.5.0-alpha.apk SHA256SUMS.txt
+          gh release create "$tag" --target "$GITHUB_SHA" --latest --title "Relay Social 0.5 (build ${GITHUB_RUN_NUMBER})" --notes "Relay Social for Android, build ${GITHUB_RUN_NUMBER}. Install RelaySocial.apk, or update from inside the app." RelaySocial.apk SHA256SUMS.txt
   screenshots:
     if: ${{ !contains(github.event.head_commit.message, 'Fix Android SDK') }}
     runs-on: ubuntu-latest

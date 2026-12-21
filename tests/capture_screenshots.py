@@ -20,7 +20,7 @@ SCENE=scene_png()
 FAKE_CAMERA='''(()=>{const c=document.createElement("canvas");c.width=720;c.height=1280;const x=c.getContext("2d");let t=0;
 function draw(){const g=x.createLinearGradient(0,0,0,1280);g.addColorStop(0,"#ffcf7a");g.addColorStop(.45,"#ff7a4a");g.addColorStop(.75,"#7a2d5a");g.addColorStop(1,"#1a0a1c");x.fillStyle=g;x.fillRect(0,0,720,1280);
 x.fillStyle="#ffecbe";x.beginPath();x.arc(510+Math.sin(t/40)*4,340,80,0,7);x.fill();x.fillStyle="#3a1230";x.beginPath();x.moveTo(0,1280);x.lineTo(0,820);x.lineTo(160,700);x.lineTo(300,800);x.lineTo(470,640);x.lineTo(620,760);x.lineTo(720,720);x.lineTo(720,1280);x.fill();
-x.fillStyle="#1a081a";x.beginPath();x.moveTo(0,1280);x.lineTo(0,980);x.lineTo(200,900);x.lineTo(380,960);x.lineTo(560,880);x.lineTo(720,940);x.lineTo(720,1280);x.fill();t++;requestAnimationFrame(draw);}draw();
+x.fillStyle="#1a081a";x.beginPath();x.moveTo(0,1280);x.lineTo(0,980);x.lineTo(200,900);x.lineTo(380,960);x.lineTo(560,880);x.lineTo(720,940);x.lineTo(720,1280);x.fill();t++;}draw();setInterval(draw,33);
 const stream=c.captureStream(30);navigator.mediaDevices.getUserMedia=async(o)=>{if(o&&o.video)return c.captureStream(30);return new MediaStream();};})();'''
 ROOT=Path(__file__).resolve().parents[1]
 ASSETS=ROOT/'app/src/main/assets'
@@ -33,6 +33,7 @@ def person(n,name,username,skin,hair,shirt,bg,style,accessory='none'):
 people=[
     person(1,'Jamie','jamie','#c68e6a','#332424','#a68df2','#594674','wave'),
     person(2,'Maya','maya','#a66847','#17151a','#ef9bbc','#875069','bun'),
+    person(6,'Marcus','marcus_j','#70452e','#17151a','#3c8cff','#2d3d6b','afro'),
     person(3,'Jordan','jordan','#e5b28b','#704434','#6eadd7','#405d82','side','glasses'),
     person(4,'Riley','riley','#70452e','#17151a','#85cbb1','#427765','curls'),
     person(5,'Casey','casey','#f4d4b3','#d7b884','#f0c16f','#8c6944','crop'),
@@ -70,6 +71,11 @@ def intercept(route):
     p=parsed.path; q=parse_qs(parsed.query)
     if p=='/auth/v1/user': value=session['user']
     elif p.startswith('/auth/v1/token'): value=session
+    elif p=='/rest/v1/rpc/search_profiles':
+        qq=json.loads(req.post_data or '{}').get('p_query','').lower(); value=[x for x in people[1:] if qq in x['username'] or qq in x['display_name'].lower()]
+    elif p=='/rest/v1/rpc/get_profile':
+        uidq=json.loads(req.post_data or '{}').get('p_user'); x=next((x for x in people if x['id']==uidq),None)
+        value=dict(x,bio='matcha addict 🍵 · film photos · DM for playlists',friends=128,photos=[dict(id=uid(400+i),media_path=f'profile/x/{i}.png',created_at=time(60*i)) for i in range(1,7)]) if x else None
     elif p=='/rest/v1/rpc/my_sparks': value=[dict(conversation_id=chats[0]['id'],days=87,ends_soon=False),dict(conversation_id=chats[3]['id'],days=3,ends_soon=True)]
     elif p.startswith('/rest/v1/rpc/'): value=None
     elif p.endswith('/messages'):
@@ -113,7 +119,8 @@ with sync_playwright() as p:
     page.wait_for_timeout(400)
     page.get_by_role('button',name='Back',exact=True).click()
     page.locator('.capbtn').click()
-    page.wait_for_function("document.getElementById('camera-video')?.videoWidth>0")
+    try: page.wait_for_function("document.getElementById('camera-video')?.videoWidth>0",timeout=15000)
+    except Exception as e: print('camera feed slow:',e)
     page.wait_for_timeout(600)
     page.screenshot(path=str(OUT/'05-camera.png'))
     page.locator('.shutter-big').click()
@@ -129,8 +136,24 @@ with sync_playwright() as p:
     page.screenshot(path=str(OUT/'07-moments.png'))
     page.locator('.tab[data-id=profile]').click()
     page.wait_for_selector('.hero')
-    page.wait_for_timeout(700)
+    page.wait_for_timeout(900)
     page.screenshot(path=str(OUT/'08-you.png'))
+    page.locator('.hero-btns [data-action=avatar-editor]').click()
+    page.wait_for_selector('.av-stage')
+    page.locator('[data-action=avatar-section][data-id=hairStyle]').click()
+    page.wait_for_timeout(500)
+    page.screenshot(path=str(OUT/'09-avatar.png'))
+    page.get_by_role('button',name='Back',exact=True).click()
+    page.locator('.tab[data-id=friends]').click()
+    page.wait_for_selector('#people-q')
+    page.locator('#people-q').fill('ma')
+    page.wait_for_selector('.person-row')
+    page.wait_for_timeout(400)
+    page.screenshot(path=str(OUT/'10-search.png'))
+    page.locator('.person-main').first.click()
+    page.wait_for_selector('.person .hero')
+    page.wait_for_timeout(900)
+    page.screenshot(path=str(OUT/'11-profile.png'))
     browser.close()
 print('Captured screenshots:', ', '.join(x.name for x in sorted(OUT.glob('*.png'))))
 

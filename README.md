@@ -19,12 +19,17 @@ These screenshots are rendered by the actual Android app's packaged HTML/CSS/JS 
 | ![Sign in](screenshots/01-login.png) | ![Chats](screenshots/02-chats.png) | ![Chat](screenshots/03-chat.png) | ![Flick](screenshots/04-flick-viewer.png) |
 | **Camera** | **Send a Flick** | **Moments** | **You** |
 | ![Camera](screenshots/05-camera.png) | ![Send](screenshots/06-send-flick.png) | ![Moments](screenshots/07-moments.png) | ![You](screenshots/08-you.png) |
+| **Avatar studio** | **People search** | **Public profile** | |
+| ![Avatar](screenshots/09-avatar.png) | ![Search](screenshots/10-search.png) | ![Profile](screenshots/11-profile.png) | |
 
 ## Features implemented
 
 - Opens on Chats, edge-to-edge with haptics. Camera: tap for photo, hold for video. Send **Flicks** (view-once photos/videos) to friends and/or your 24h **Moment**.
 - **Sparks** ⚡: days in a row you and a friend both send Flicks. Moment view counts.
-- Apply `supabase/migrations/202612210006_flicks_sparks.sql` to enable Flicks, Sparks and views (the app falls back to normal photos without it).
+- Search people by name or username; public profiles with bios and optional profile photos.
+- Avatar studio: face shape, 12 hairstyles, eyes, brows, mouths, facial hair, glasses, hats, earrings, outfits, colours, freckles/blush, shuffle.
+- In-app updates from GitHub Releases (needs the release signing key secrets).
+- Database: run migrations `0005` → `0008` in order in the Supabase SQL Editor.
 
 - Open 13+ registration with Supabase Auth with real username/password accounts and secure Android Keystore-backed session storage.
 - Exact username friend search, request/accept, private direct conversations and consent-based group chats.

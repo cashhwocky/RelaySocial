@@ -1,4 +1,6 @@
 plugins { id 'com.android.application' }
+def relayBuild = (project.findProperty('relayVersionCode') ?: '5') as int
+def ks = System.getenv('RELAY_KEYSTORE_FILE')
 android {
     namespace 'com.relay.social'
     compileSdk 35
@@ -6,16 +8,28 @@ android {
         applicationId 'com.relay.social'
         minSdk 26
         targetSdk 35
-        versionCode 5
-        versionName '0.5.0-alpha'
+        versionCode relayBuild
+        versionName "0.5.0 (build ${relayBuild})"
+    }
+    signingConfigs {
+        release {
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv('RELAY_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('RELAY_KEY_ALIAS') ?: 'relay'
+                keyPassword System.getenv('RELAY_KEY_PASSWORD')
+            }
+        }
     }
     buildTypes {
         debug { minifyEnabled false }
-        release { minifyEnabled false }
+        release {
+            minifyEnabled false
+            signingConfig ks ? signingConfigs.release : signingConfigs.debug
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
 }
-
