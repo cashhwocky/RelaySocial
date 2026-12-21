@@ -110,7 +110,8 @@ def intercept(route):
         value=sorted(rows,key=lambda m:m['created_at'],reverse=True)
     elif p.endswith('/chat_typing'):
         value=[dict(conversation_id=chats[3]['id'],user_id=uid(5))]
-        if q.get('conversation_id',[''])[0].startswith('eq.') and q['conversation_id'][0][3:]!=chats[3]['id']: value=[]
+        cq=q.get('conversation_id',[''])[0]
+        if cq.startswith('eq.'): value=[dict(conversation_id=chats[0]['id'],user_id=uid(2))] if cq[3:]==chats[0]['id'] else [x for x in value if x['conversation_id']==cq[3:]]
     else:
         value=data.get(p.rsplit('/',1)[-1],[])
         if p.endswith('/profiles') and 'id' in q: value=[x for x in value if x['id']==q['id'][0][3:]]
@@ -152,6 +153,8 @@ with sync_playwright() as p:
     page.wait_for_timeout(700)
     assert page.locator('.read-receipt').count()==1, 'Only the latest outgoing message should show a receipt'
     assert page.locator('.read-receipt').inner_text().endswith('Read')
+    page.wait_for_selector('.presence-row:not([hidden])',timeout=8000)
+    page.wait_for_timeout(400)
     page.screenshot(path=str(OUT/'03-chat.png'))
     # Emulate IME resize with a tall chat and verify input focus pins the list bottom.
     page.set_viewport_size({'width':393,'height':510})

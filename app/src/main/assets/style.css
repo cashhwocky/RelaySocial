@@ -643,3 +643,14 @@ html,body{overscroll-behavior-x:none}
 html[data-bubble=sharp] .lp-b{border-radius:8px}
 html[data-bubble=outline] .lp-b{background:#0b0b0db3;border:1.5px solid #ffffff38;color:#fff}html[data-bubble=outline] .lp-b.me{border-color:var(--accent)}
 .s-profile .hero-av .avatar{width:58px;height:58px}
+/* friend is in the chat / typing */
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.presence-row{gap:10px;padding:4px 16px 8px;min-height:44px}
+.pres{display:inline-flex;align-items:flex-end;gap:6px;animation:pres-in .28s cubic-bezier(.16,1,.3,1)}
+.pres-av{width:34px;height:34px;border-radius:12px;overflow:hidden;transform:rotate(-6deg);box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--mint);flex:none}
+.pres-av .avatar{width:34px;height:34px;border-radius:12px}
+.pres.typing .pres-av{animation:pres-bob 1.4s ease-in-out infinite}
+.pres-bubble{background:#26262a;border-radius:16px 16px 16px 5px;padding:9px 11px;margin-bottom:10px}
+.pres-bubble .typing-dots i{background:#ffffffcc}
+@keyframes pres-in{from{opacity:0;transform:translateY(10px) scale(.8)}to{opacity:1;transform:none}}
+@keyframes pres-bob{0%,100%{transform:rotate(-6deg) translateY(0)}50%{transform:rotate(-6deg) translateY(-3px)}}

@@ -269,13 +269,23 @@ async function decodeTextRows(cid,rows){
 }
 function lockedTextAction(m){return m.lockAction?'<button class="locked-text-action" data-action="'+esc(m.lockAction)+'">'+(m.lockAction==="review-text-device"?"Review device":"Retry")+'</button>':"";}
 function isLegacy(m){return !m.e2ee&&(m.kind==="text"||textPolicy?.cutover_at&&new Date(m.created_at)<new Date(textPolicy.cutover_at));}
+function hiddenKey(){return "relay-hidden-"+(uid()||"");}
+let hiddenCache=null,hiddenOwner=null;
+function hiddenIds(){if(hiddenOwner!==uid()){hiddenOwner=uid();try{hiddenCache=new Set(JSON.parse(localStorage.getItem(hiddenKey())||"[]"));}catch{hiddenCache=new Set();}}return hiddenCache;}
+function hideForMe(id){const h=hiddenIds();h.add(id);try{localStorage.setItem(hiddenKey(),JSON.stringify([...h].slice(-5000)));}catch{}}
 function visibleChatMessages(){
- const rows=textPolicy?state.messages.filter(m=>legacyHistory?isLegacy(m):!isLegacy(m)):state.messages;
+ const hid=hiddenIds();const rows=(textPolicy?state.messages.filter(m=>legacyHistory?isLegacy(m):!isLegacy(m)):state.messages).filter(m=>!hid.has(m.id));
  if(legacyHistory||!state.chat)return rows;
  const ids=new Set(rows.map(m=>m.id));
  return [...rows,...[...pendingTextRows.values()].filter(m=>m.conversation_id===state.chat.id&&m.sender_id===uid()&&!ids.has(m.id))].sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));
 }
-function refreshChatMessages(scroll=false){const list=$("message-list");if(!list||state.view!=="chat")return;const near=chatNearBottom(list);list.innerHTML=messageHtml();if(scroll||near)scrollChatBottom();void hydrate(list).then(()=>{if(list.isConnected&&(scroll||near))scrollChatBottom();});}
+function sigOf(str){let h=0;for(let i=0;i<str.length;i++)h=(h*31+str.charCodeAt(i))|0;return String(h);}
+function signMessages(list){list?.querySelectorAll(":scope>[id]").forEach(n=>{n.dataset.sig=sigOf(n.outerHTML);});}
+// Keep unchanged message nodes (and their loaded photos/videos) instead of rebuilding the whole list on every new message.
+function patchMessageList(list,html){const tpl=document.createElement("template");tpl.innerHTML=html;const old=new Map();list.querySelectorAll(":scope>[id]").forEach(n=>old.set(n.id,n));
+ for(const n of [...tpl.content.children]){if(!n.id)continue;const sig=sigOf(n.outerHTML);n.dataset.sig=sig;const o=old.get(n.id);if(o&&o.dataset.sig===sig)tpl.content.replaceChild(o,n);}
+ list.replaceChildren(tpl.content);}
+function refreshChatMessages(scroll=false){const list=$("message-list");if(!list||state.view!=="chat")return;const near=chatNearBottom(list);patchMessageList(list,messageHtml());if(scroll||near)scrollChatBottom();void hydrate(list).then(()=>{if(list.isConnected&&(scroll||near))scrollChatBottom();});}
 
 async function securitySheet(){
  const owner=uid(),d=await ensureTextDevice(),rows=await api.get("relay_text_devices",{select:"id,label,created_at,revoked_at",user_id:"eq."+owner,order:"created_at.desc"});
@@ -392,6 +402,8 @@ async function fetchChat(force=false){
   const previous=mine?.last_read_at,at=new Date().toISOString();if(mine)mine.last_read_at=at;void api.rpc("mark_read",{p_conversation:current}).catch(()=>{if(mine&&mine.last_read_at===at)mine.last_read_at=previous;});
  }
 }
+let heartbeatAt=0,presenceAt=0,presenceCid=null,presenceSeen=new Map(),presenceVals=new Map();
+function hasLockedUnread(cid){const mine=state.members.find(x=>x.conversation_id===cid&&x.user_id===uid());return state.messages.some(m=>m.conversation_id===cid&&m.textLocked&&m.sender_id!==uid()&&new Date(m.created_at)>new Date(mine?.last_read_at||0));}
 let typingInterval=null,typingTimeout=null,typingChat=null,typingSent=0,typingReceiveBusy=false;
 const noticeIds=new Map();let noticeReady=false;
 function webNotificationsEnabled(){try{return localStorage.getItem("relay_web_notifications")==="on"&&globalThis.Notification?.permission==="granted";}catch{return false;}}
@@ -475,10 +487,15 @@ async function pollTyping(){
  if(typingReceiveBusy||!uid()||document.hidden)return;
  if(state.view!=="chat"){if(!state.view&&state.tab==="chats"&&prefs.typingList)void pollTypingList();return;}
  const cid=state.chat?.id;if(!cid)return;typingReceiveBusy=true;
- try{const rows=await api.get("chat_typing",{select:"user_id",conversation_id:"eq."+cid,user_id:"neq."+uid()});
+ const now=Date.now();
+ if(now-heartbeatAt>6000&&!hasLockedUnread(cid)){heartbeatAt=now;void api.rpc("mark_read",{p_conversation:cid}).catch(()=>{});}
+ if(presenceCid!==cid){presenceCid=cid;presenceSeen=new Map();presenceVals=new Map();presenceAt=0;}
+ try{const [rows]=await Promise.all([api.get("chat_typing",{select:"user_id",conversation_id:"eq."+cid,user_id:"neq."+uid()}),now-presenceAt>3000?api.get("conversation_members",{select:"user_id,last_read_at",conversation_id:"eq."+cid,status:"eq.accepted",user_id:"neq."+uid()}).then(r=>{presenceAt=Date.now();for(const x of r||[]){if(x.user_id===uid())continue;const prev=presenceVals.get(x.user_id),v=x.last_read_at||"";if(prev===undefined){if(v&&Math.abs(Date.now()-new Date(v))<15000)presenceSeen.set(x.user_id,Date.now());}else if(v&&v!==prev)presenceSeen.set(x.user_id,Date.now());presenceVals.set(x.user_id,v);}}).catch(()=>{}):null]);
   if(state.chat?.id!==cid||state.view!=="chat")return;
   const el=$("typing-status");if(!el)return;const near=chatNearBottom();const names=(rows||[]).map(x=>display(profile(x.user_id)));
-  el.hidden=names.length===0;document.querySelector(".chat-head3")?.classList.toggle("is-typing",names.length>0);if(names.length)el.innerHTML='<span class="typing-dots"><i></i><i></i><i></i></span><span>'+esc(names.length===1?names[0]+" is typing…":names.length===2?names.join(" and ")+" are typing…":names[0]+" and "+(names.length-1)+" others are typing…")+'</span>';if(near||Date.now()<keyboardPinUntil)requestAnimationFrame(scrollChatBottom);
+  const typingIds=(rows||[]).map(x=>x.user_id),here=[...new Set([...[...presenceSeen].filter(([,t])=>Date.now()-t<16000).map(([id])=>id),...typingIds])];
+  document.querySelector(".chat-head3")?.classList.toggle("is-typing",names.length>0);
+  el.hidden=here.length===0;if(here.length){el.className="typing-status presence-row";el.innerHTML=here.slice(0,6).map(id=>{const t=typingIds.includes(id);return '<span class="pres'+(t?" typing":"")+'" title="'+esc(display(profile(id)))+(t?" is typing":" is here")+'"><span class="pres-av">'+avatar(profile(id),"s")+'</span>'+(t?'<span class="pres-bubble"><span class="typing-dots"><i></i><i></i><i></i></span></span>':"")+'</span>';}).join("")+'<span class="sr-only">'+esc(names.length?(names.length===1?names[0]+" is typing":names.join(", ")+" are typing"):here.map(id=>display(profile(id))).join(", ")+" in chat")+'</span>';if(near||Date.now()<keyboardPinUntil)requestAnimationFrame(scrollChatBottom);}
  }catch{const el=$("typing-status");if(el)el.hidden=true;}finally{typingReceiveBusy=false;}
 }
 document.addEventListener("input",e=>{if(e.target.id==="message-input")sendTyping();});
@@ -880,7 +897,7 @@ function syncDock(){
  dock.hidden=false;
 }
 function renderInner(){
- if(state.view==="chat"){app.innerHTML=chatScreen();syncChatViewport();updateCallBanner();const list=$("message-list");hydrate().then(()=>{if(list?.isConnected)scrollChatBottom();});requestAnimationFrame(scrollChatBottom);}
+ if(state.view==="chat"){app.innerHTML=chatScreen();signMessages($("message-list"));syncChatViewport();updateCallBanner();const list=$("message-list");hydrate().then(()=>{if(list?.isConnected)scrollChatBottom();});requestAnimationFrame(scrollChatBottom);}
  else if(state.view==="gemma"){app.innerHTML=gemmaScreen();const list=$("gemma-list");if(list)list.scrollTop=list.scrollHeight;}
  else if(state.view==="avatar")app.innerHTML=avatarScreen();
  else if(state.view==="update")app.innerHTML=updateScreen();
@@ -1055,7 +1072,8 @@ document.addEventListener("click",e=>{
  if(a==="react-message"){const [mid,emoji]=id.split("|");if(legacyHistory||!MESSAGE_EMOJIS.includes(emoji)||!state.messages.some(m=>m.id===mid))return;busy(b,async()=>{const old=messageReactions.find(r=>r.message_id===mid&&r.user_id===uid());if(old?.emoji===emoji)await api.delete("message_reactions",{message_id:"eq."+mid,user_id:"eq."+uid()});else await api.insert("message_reactions",{message_id:mid,user_id:uid(),emoji},{upsert:true,conflict:"message_id,user_id",returning:false});hideSheet();await loadChat(true);});return;}
  if(a==="pin-message"){if(legacyHistory||!state.messages.some(m=>m.id===id))return;busy(b,async()=>{await api.insert("chat_pins",{conversation_id:state.chat.id,message_id:id,pinned_by:uid()},{upsert:true,conflict:"conversation_id",returning:false});hideSheet();await loadChat(true);});return;}
  if(a==="unpin-message"){busy(b,async()=>{await api.delete("chat_pins",{conversation_id:"eq."+state.chat.id});await loadChat(true);});return;}
- if(a==="message-options"){const m=state.messages.find(x=>x.id===id);if(!m)return;const mod=m.sender_id===uid()?(legacyHistory?"":'<button class="btn danger full" data-action="delete-message" data-id="'+id+'">Delete my message</button>'):'<button class="settings-row" data-action="report-message" data-id="'+id+'">'+icon("flag")+' Report message</button><button class="settings-row" data-action="block-user" data-id="'+m.sender_id+'">'+icon("block")+' Block sender</button>';
+ if(a==="hide-message"){hideForMe(id);hideSheet();hap("confirm");refreshChatMessages();toast("Deleted for you");return;}
+ if(a==="message-options"){const m=state.messages.find(x=>x.id===id);if(!m)return;const mod='<button class="settings-row" data-action="hide-message" data-id="'+id+'">'+icon("trash")+' Delete for me</button>'+(m.sender_id===uid()?(legacyHistory?"":'<button class="btn danger full" data-action="delete-message" data-id="'+id+'">Delete for everyone</button>'):'<button class="settings-row" data-action="report-message" data-id="'+id+'">'+icon("flag")+' Report message</button><button class="settings-row" data-action="block-user" data-id="'+m.sender_id+'">'+icon("block")+' Block sender</button>');
   sheet("Message",(!legacyHistory?'<div class="emoji-row">'+MESSAGE_EMOJIS.map(e=>'<button class="emo" data-action="react-message" data-id="'+esc(id+"|"+e)+'">'+e+'</button>').join("")+'</div><button class="settings-row" data-action="reply-message" data-id="'+id+'">'+icon("chat")+' Reply</button><button class="settings-row" data-action="pin-message" data-id="'+id+'">'+icon("pin")+' Pin in chat</button>':"")+mod,"message-options");return;}
  if(a==="post-options"){const p=state.posts.find(x=>x.id===id);if(p)sheet("Post options",p.author_id===uid()?'<button class="btn danger full" data-action="delete-post" data-id="'+id+'">Delete my post</button>':'<button class="settings-row" data-action="report-post" data-id="'+id+'">'+icon("flag")+' Report post</button><button class="settings-row" data-action="block-user" data-id="'+p.author_id+'">'+icon("block")+' Block author</button>',"post-options");return;}
  if(a==="report-message"||a==="report-post"||a==="report-user"){reportSheet(a.slice(7),id);return;}if(a==="report-app"){reportSheet("user",uid());return;}
