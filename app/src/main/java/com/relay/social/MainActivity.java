@@ -37,6 +37,22 @@ public final class MainActivity extends Activity {
     private static final int MEDIA_PERMISSIONS=42, FILE_PICKER=43, NOTIFY_PERMISSION=44;
     private volatile String pendingCall="";
     private boolean pageReady;
+    private int safeTop,safeBottom;
+    private void pushInsets(){if(web!=null)web.evaluateJavascript("(function(s){s.setProperty('--sat','"+safeTop+"px');s.setProperty('--sab','"+safeBottom+"px');})(document.documentElement.style)",null);}
+    @SuppressWarnings("deprecation")
+    private static void legacyEdgeToEdge(Window w){w.getDecorView().setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE|android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);}
+    private void haptic(String kind){
+        if(web==null)return;
+        int c;
+        switch(kind==null?"":kind){
+            case "confirm":c=Build.VERSION.SDK_INT>=30?android.view.HapticFeedbackConstants.CONFIRM:android.view.HapticFeedbackConstants.VIRTUAL_KEY;break;
+            case "reject":c=Build.VERSION.SDK_INT>=30?android.view.HapticFeedbackConstants.REJECT:android.view.HapticFeedbackConstants.LONG_PRESS;break;
+            case "long":c=android.view.HapticFeedbackConstants.LONG_PRESS;break;
+            case "tick":c=android.view.HapticFeedbackConstants.CLOCK_TICK;break;
+            default:c=android.view.HapticFeedbackConstants.KEYBOARD_TAP;
+        }
+        web.performHapticFeedback(c);
+    }
     private WebView web;
     private PermissionRequest pendingMedia;
     private ValueCallback<Uri[]> pendingFile;
@@ -44,21 +60,29 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         Window w=getWindow();
-        w.setStatusBarColor(Color.rgb(16,14,23));
-        w.setNavigationBarColor(Color.rgb(16,14,23));
+        w.setStatusBarColor(Color.TRANSPARENT);
+        w.setNavigationBarColor(Color.TRANSPARENT);
+        if(Build.VERSION.SDK_INT>=29){w.setNavigationBarContrastEnforced(false);w.setStatusBarContrastEnforced(false);}
         if(Build.VERSION.SDK_INT>=30) w.setDecorFitsSystemWindows(false);
+        else legacyEdgeToEdge(w);
         FrameLayout root=new FrameLayout(this);
-        root.setBackgroundColor(Color.rgb(16,14,23));
+        root.setBackgroundColor(Color.rgb(15,8,24));
         web=new WebView(this);
-        web.setBackgroundColor(Color.rgb(16,14,23));
+        web.setBackgroundColor(Color.rgb(15,8,24));
         root.addView(web,new FrameLayout.LayoutParams(-1,-1));
         root.setOnApplyWindowInsetsListener((v,insets)->{
+            float d=getResources().getDisplayMetrics().density;
+            int top,bottom,left,right,ime;
             if(Build.VERSION.SDK_INT>=30){
-                android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
-                v.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+                android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+                top=bars.top;bottom=bars.bottom;left=bars.left;right=bars.right;ime=insets.getInsets(WindowInsets.Type.ime()).bottom;
             } else {
-                v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());
+                top=insets.getSystemWindowInsetTop();bottom=insets.getStableInsetBottom();left=insets.getSystemWindowInsetLeft();right=insets.getSystemWindowInsetRight();ime=Math.max(0,insets.getSystemWindowInsetBottom()-bottom);
             }
+            boolean keyboard=ime>bottom;
+            v.setPadding(left,0,right,keyboard?ime:0);
+            safeTop=Math.round(top/d);safeBottom=keyboard?0:Math.round(bottom/d);
+            pushInsets();
             return insets;
         });
         setContentView(root);
@@ -76,7 +100,7 @@ public final class MainActivity extends Activity {
         WebView.setWebContentsDebuggingEnabled(false);
         web.addJavascriptInterface(new NativeSession(),"RelayNative");
         web.setWebViewClient(new WebViewClient(){
-            @Override public void onPageFinished(WebView view,String url){pageReady=true;}
+            @Override public void onPageFinished(WebView view,String url){pageReady=true;pushInsets();}
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r){
                 return !isTrusted(r.getUrl());
             }
@@ -195,6 +219,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public String loadSession(){return SessionStore.load(MainActivity.this);}
         @JavascriptInterface public void clearSession(){SessionStore.clear(MainActivity.this);RingService.send(MainActivity.this,RingService.ACTION_STOP,null);}
         @JavascriptInterface public void callActive(String json){CallService.start(MainActivity.this,json);RingService.send(MainActivity.this,RingService.ACTION_DISMISS,null);}
+        @JavascriptInterface public void haptic(String kind){runOnUiThread(()->MainActivity.this.haptic(kind));}
         @JavascriptInterface public void callEnded(){CallService.stop(MainActivity.this);}
         @JavascriptInterface public void setSpeaker(boolean on){CallService.setSpeaker(MainActivity.this,on);}
         @JavascriptInterface public String takePendingCall(){String p=pendingCall;pendingCall="";return p;}
