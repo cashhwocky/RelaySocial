@@ -38,6 +38,8 @@ public final class MainActivity extends Activity {
     private volatile String pendingCall="";
     private boolean pageReady;
     private int safeTop,safeBottom;
+    private boolean pendingUpdateOpen;
+    private void openUpdateScreen(){pendingUpdateOpen=false;Updater.check(this,true,this::runJs);runJs("window.RelayOpenUpdate&&window.RelayOpenUpdate()");}
     private void pushInsets(){if(web!=null)web.evaluateJavascript("(function(s){s.setProperty('--sat','"+safeTop+"px');s.setProperty('--sab','"+safeBottom+"px');})(document.documentElement.style)",null);}
     @SuppressWarnings("deprecation")
     private static void legacyEdgeToEdge(Window w){w.getDecorView().setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE|android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);}
@@ -100,7 +102,7 @@ public final class MainActivity extends Activity {
         WebView.setWebContentsDebuggingEnabled(false);
         web.addJavascriptInterface(new NativeSession(),"RelayNative");
         web.setWebViewClient(new WebViewClient(){
-            @Override public void onPageFinished(WebView view,String url){pageReady=true;pushInsets();Updater.check(MainActivity.this,false,MainActivity.this::runJs);}
+            @Override public void onPageFinished(WebView view,String url){pageReady=true;pushInsets();Updater.check(MainActivity.this,false,MainActivity.this::runJs);if(pendingUpdateOpen)openUpdateScreen();}
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r){
                 return !isTrusted(r.getUrl());
             }
@@ -150,9 +152,10 @@ public final class MainActivity extends Activity {
         web.loadUrl(APP_URL);
     }
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);handleCallIntent(intent);}
-    @Override protected void onResume(){super.onResume();askNextCallPermission();RingService.ensure(this);if(pageReady)Updater.check(this,false,this::runJs);}
+    @Override protected void onResume(){super.onResume();askNextCallPermission();RingService.ensure(this);if(pageReady)Updater.check(this,false,this::runJs);if(Updater.awaitingPermission){Updater.awaitingPermission=false;runJs("window.RelayUpdatePermission&&window.RelayUpdatePermission("+Updater.canInstall(this)+")");}}
     private void handleCallIntent(Intent i){
         if(i==null)return;
+        if(i.getBooleanExtra("relay_open_update",false)){i.removeExtra("relay_open_update");pendingUpdateOpen=true;if(pageReady)openUpdateScreen();}
         String action=i.getStringExtra("relay_call_action"),id=i.getStringExtra("relay_call_id");
         if(action==null||id==null||!id.matches("^[0-9a-fA-F-]{36}$"))return;
         i.removeExtra("relay_call_action");
@@ -223,6 +226,8 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void haptic(String kind){runOnUiThread(()->MainActivity.this.haptic(kind));}
         @JavascriptInterface public void checkUpdate(){Updater.check(MainActivity.this,true,MainActivity.this::runJs);}
         @JavascriptInterface public void installUpdate(){runOnUiThread(()->Updater.install(MainActivity.this,MainActivity.this::runJs));}
+        @JavascriptInterface public boolean canInstallUpdates(){return Updater.canInstall(MainActivity.this);}
+        @JavascriptInterface public void allowUpdateInstalls(){runOnUiThread(()->Updater.requestPermission(MainActivity.this));}
         @JavascriptInterface public int buildNumber(){return Updater.installedBuild(MainActivity.this);}
         @JavascriptInterface public void callEnded(){CallService.stop(MainActivity.this);}
         @JavascriptInterface public void setSpeaker(boolean on){CallService.setSpeaker(MainActivity.this,on);}

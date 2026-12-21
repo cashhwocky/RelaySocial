@@ -49,6 +49,24 @@ final class Updater {
         } finally { h.disconnect(); }
     }
 
+    /** Latest release info if it is newer than what is installed, else null. Throws on network errors. */
+    static JSONObject fetchNewer(Context c) throws Exception {
+        JSONObject r = new JSONObject(get(LATEST));
+        Matcher m = Pattern.compile("(\\d+)$").matcher(r.optString("tag_name"));
+        int build = m.find() ? Integer.parseInt(m.group(1)) : 0;
+        String url = null;
+        JSONArray assets = r.optJSONArray("assets");
+        for (int i = 0; assets != null && i < assets.length(); i++) {
+            String u = assets.getJSONObject(i).optString("browser_download_url");
+            if (u.endsWith(".apk") && u.startsWith("https://github.com/cashhwocky/RelaySocial/")) { url = u; break; }
+        }
+        int mine = installedBuild(c);
+        if (build <= mine || url == null) return null;
+        apkUrl = url; latestBuild = build;
+        return new JSONObject().put("build", build).put("current", mine).put("name", r.optString("name")).put("notes", r.optString("body")).put("size", assets == null ? 0 : sizeOf(assets, url));
+    }
+    private static long sizeOf(JSONArray a, String url) { for (int i = 0; i < a.length(); i++) { JSONObject o = a.optJSONObject(i); if (o != null && url.equals(o.optString("browser_download_url"))) return o.optLong("size"); } return 0; }
+
     /** manual=true always reports a result to the page; otherwise at most every 6 hours and only when an update exists. */
     static void check(Context c, boolean manual, Js js) {
         long now = System.currentTimeMillis();
@@ -57,38 +75,53 @@ final class Updater {
         final Context app = c.getApplicationContext();
         new Thread(() -> {
             try {
-                JSONObject r = new JSONObject(get(LATEST));
-                Matcher m = Pattern.compile("(\\d+)$").matcher(r.optString("tag_name"));
-                int build = m.find() ? Integer.parseInt(m.group(1)) : 0;
-                String url = null;
-                JSONArray assets = r.optJSONArray("assets");
-                for (int i = 0; assets != null && i < assets.length(); i++) {
-                    String u = assets.getJSONObject(i).optString("browser_download_url");
-                    if (u.endsWith(".apk") && u.startsWith("https://github.com/cashhwocky/RelaySocial/")) { url = u; break; }
-                }
-                int mine = installedBuild(app);
-                if (build > mine && url != null) {
-                    apkUrl = url; latestBuild = build;
-                    JSONObject info = new JSONObject().put("build", build).put("current", mine).put("name", r.optString("name")).put("notes", r.optString("body"));
-                    js.run("window.RelayUpdateAvailable&&window.RelayUpdateAvailable(" + info + ")");
-                } else if (manual) {
-                    js.run("window.RelayUpdateNone&&window.RelayUpdateNone(" + mine + ")");
-                }
+                JSONObject info = fetchNewer(app);
+                if (info != null) js.run("window.RelayUpdateAvailable&&window.RelayUpdateAvailable(" + info + ")");
+                else if (manual) js.run("window.RelayUpdateNone&&window.RelayUpdateNone(" + installedBuild(app) + ")");
             } catch (Exception e) {
                 if (manual) js.run("window.RelayUpdateError&&window.RelayUpdateError(" + JSONObject.quote("Couldn't check for updates. Check your connection.") + ")");
             }
         }).start();
     }
 
+    static final String CHANNEL = "relay_updates";
+    /** Background check (from the call listener): posts one notification per new build. */
+    static void notifyIfNew(Context c) {
+        android.content.SharedPreferences st = SessionStore.settings(c);
+        long now = System.currentTimeMillis();
+        if (now - st.getLong("update_bg_check", 0) < 6 * 3600_000L) return;
+        st.edit().putLong("update_bg_check", now).apply();
+        try {
+            JSONObject info = fetchNewer(c);
+            if (info == null) return;
+            int build = info.getInt("build");
+            if (st.getInt("update_notified", 0) >= build) return;
+            if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+            android.app.NotificationManager nm = c.getSystemService(android.app.NotificationManager.class);
+            nm.createNotificationChannel(new android.app.NotificationChannel(CHANNEL, "App updates", android.app.NotificationManager.IMPORTANCE_DEFAULT));
+            PendingIntent open = PendingIntent.getActivity(c, 90, new Intent(c, MainActivity.class).setAction("com.relay.social.OPEN_UPDATE").putExtra("relay_open_update", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            android.app.Notification n = new android.app.Notification.Builder(c, CHANNEL)
+                    .setSmallIcon(R.drawable.ic_relay_monochrome)
+                    .setContentTitle("Relay update available")
+                    .setContentText("Build " + build + " is ready. Tap to update.")
+                    .setColor(0xFFFF6A3D).setAutoCancel(true).setContentIntent(open).build();
+            nm.notify(7301, n);
+            st.edit().putInt("update_notified", build).apply();
+        } catch (Exception ignored) {}
+    }
+
+    static boolean canInstall(Context c) { return Build.VERSION.SDK_INT < 26 || c.getPackageManager().canRequestPackageInstalls(); }
+    static volatile boolean awaitingPermission;
+    static void requestPermission(Activity a) {
+        awaitingPermission = true;
+        try { a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + a.getPackageName()))); } catch (Exception ignored) {}
+    }
+
     static void install(Activity a, Js js) {
         if (busy) return;
         final String url = apkUrl;
         if (url == null) { js.run("window.RelayUpdateError&&window.RelayUpdateError(" + JSONObject.quote("No update found. Check again.") + ")"); return; }
-        if (Build.VERSION.SDK_INT >= 26 && !a.getPackageManager().canRequestPackageInstalls()) {
-            js.run("window.RelayUpdateError&&window.RelayUpdateError(" + JSONObject.quote("Allow Relay to install updates, then tap Update again.") + ")");
-            try { a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + a.getPackageName()))); } catch (Exception ignored) {}
-            return;
-        }
+        if (!canInstall(a)) { js.run("window.RelayUpdatePermission&&window.RelayUpdatePermission(false)"); return; }
         busy = true;
         final Context app = a.getApplicationContext();
         new Thread(() -> {
@@ -118,6 +151,7 @@ final class Updater {
                 session.commit(PendingIntent.getBroadcast(app, 77, cb, flags).getIntentSender());
                 session.close(); session = null;
                 js.run("window.RelayUpdateProgress&&window.RelayUpdateProgress(100)");
+                app.getSystemService(android.app.NotificationManager.class).cancel(7301);
             } catch (Exception e) {
                 if (session != null) session.abandon();
                 js.run("window.RelayUpdateError&&window.RelayUpdateError(" + JSONObject.quote("Update download failed. Try again.") + ")");

@@ -133,6 +133,7 @@ public final class RingService extends Service {
         try {
             String me = SessionStore.userId(this);
             if (me == null || !enabled(this)) { stopRinging(); stopSelf(); return; }
+            Updater.notifyIfNew(this);
             SessionStore.Response r = SessionStore.api(this, "GET", "/rest/v1/calls?select=id,conversation_id,creator,mode,created_at&ended_at=is.null&creator=neq." + q(me)
                     + "&created_at=gte." + q(iso(System.currentTimeMillis() - 60000)) + "&order=created_at.desc&limit=5", null);
             if (r == null) { stopRinging(); stopSelf(); return; }
