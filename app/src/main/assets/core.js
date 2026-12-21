@@ -182,7 +182,7 @@ var RelayTextCrypto = (() => {
     setLocal: () => setLocal
   });
 
-  // ../../relay-v18-work/security/node_modules/@hpke/common/esm/src/errors.js
+  // node_modules/@hpke/common/esm/src/errors.js
   var HpkeError = class extends Error {
     constructor(e) {
       let message;
@@ -220,7 +220,7 @@ var RelayTextCrypto = (() => {
   var NotSupportedError = class extends HpkeError {
   };
 
-  // ../../relay-v18-work/security/node_modules/@hpke/common/esm/_dnt.shims.js
+  // node_modules/@hpke/common/esm/_dnt.shims.js
   var dntGlobals = {};
   var dntGlobalThis = createMergeProxy(globalThis, dntGlobals);
   function createMergeProxy(baseObj, extObj) {
@@ -277,7 +277,7 @@ var RelayTextCrypto = (() => {
     });
   }
 
-  // ../../relay-v18-work/security/node_modules/@hpke/common/esm/src/algorithm.js
+  // node_modules/@hpke/common/esm/src/algorithm.js
   async function loadSubtleCrypto() {
     if (dntGlobalThis !== void 0 && globalThis.crypto !== void 0) {
       return globalThis.crypto.subtle;
@@ -306,13 +306,13 @@ var RelayTextCrypto = (() => {
     }
   };
 
-  // ../../relay-v18-work/security/node_modules/@hpke/common/esm/src/consts.js
+  // node_modules/@hpke/common/esm/src/consts.js
   var INPUT_LENGTH_LIMIT = 8192;
   var INFO_LENGTH_LIMIT = 268435456;
   var MINIMUM_PSK_LENGTH = 32;
   var EMPTY = /* @__PURE__ */ new Uint8Array(0);
 
-  // ../../relay-v18-work/security/node_modules/@hpke/common/esm/src/interfaces/kemInterface.js
+  // node_modules/@hpke/common/esm/src/interfaces/kemInterface.js
   var SUITE_ID_HEADER_KEM = /* @__PURE__ */ new Uint8Array([
     75,
     69,
@@ -321,7 +321,7 @@ var RelayTextCrypto = (() => {
     0
   ]);
 
-  // ../../relay-v18-work/security/node_modules/@hpke/common/esm/src/utils/misc.js
+  // node_modules/@hpke/common/esm/src/utils/misc.js
   var isCryptoKeyPair = (x) => typeof x === "object" && x !== null && typeof x.privateKey === "object" && typeof x.publicKey === "object";
   function i2Osp(n, w) {
     if (w <= 0) {
@@ -369,7 +369,7 @@ var RelayTextCrypto = (() => {
     return buf;
   }
 
-  // ../../relay-v18-work/security/node_modules/@hpke/common/esm/src/kdfs/hkdf.js
+  // node_modules/@hpke/common/esm/src/kdfs/hkdf.js
   var HPKE_VERSION = /* @__PURE__ */ new Uint8Array([
     72,
     80,
@@ -544,7 +544,7 @@ var RelayTextCrypto = (() => {
     }
   };
 
-  // ../../relay-v18-work/security/node_modules/@hpke/common/esm/src/kems/dhkem.js
+  // node_modules/@hpke/common/esm/src/kems/dhkem.js
   var LABEL_EAE_PRK = /* @__PURE__ */ new Uint8Array([
     101,
     97,
@@ -727,7 +727,7 @@ var RelayTextCrypto = (() => {
     }
   };
 
-  // ../../relay-v18-work/security/node_modules/@hpke/common/esm/src/interfaces/dhkemPrimitives.js
+  // node_modules/@hpke/common/esm/src/interfaces/dhkemPrimitives.js
   var KEM_USAGES = ["deriveBits"];
   var LABEL_DKP_PRK = /* @__PURE__ */ new Uint8Array([
     100,
@@ -739,7 +739,7 @@ var RelayTextCrypto = (() => {
     107
   ]);
 
-  // ../../relay-v18-work/security/node_modules/@hpke/common/esm/src/kems/dhkemPrimitives/ecDhkemPrimitives.js
+  // node_modules/@hpke/common/esm/src/kems/dhkemPrimitives/ecDhkemPrimitives.js
   var LABEL_CANDIDATE = /* @__PURE__ */ new Uint8Array([
     99,
     97,
@@ -1018,10 +1018,10 @@ var RelayTextCrypto = (() => {
     }
   };
 
-  // ../../relay-v18-work/security/node_modules/@hpke/common/esm/src/interfaces/aeadEncryptionContext.js
+  // node_modules/@hpke/common/esm/src/interfaces/aeadEncryptionContext.js
   var AEAD_USAGES = ["encrypt", "decrypt"];
 
-  // ../../relay-v18-work/security/node_modules/@hpke/core/esm/src/aeads/aesGcm.js
+  // node_modules/@hpke/core/esm/src/aeads/aesGcm.js
   var AesGcmContext = class extends NativeAlgorithm {
     constructor(key) {
       super();
@@ -1105,7 +1105,7 @@ var RelayTextCrypto = (() => {
     }
   };
 
-  // ../../relay-v18-work/security/node_modules/@hpke/core/esm/src/exporterContext.js
+  // node_modules/@hpke/core/esm/src/exporterContext.js
   var LABEL_SEC = new Uint8Array([115, 101, 99]);
   var ExporterContextImpl = class {
     constructor(kdf, exporterSecret) {
@@ -1157,7 +1157,7 @@ var RelayTextCrypto = (() => {
     }
   };
 
-  // ../../relay-v18-work/security/node_modules/@hpke/core/esm/src/encryptionContext.js
+  // node_modules/@hpke/core/esm/src/encryptionContext.js
   var EncryptionContextImpl = class extends ExporterContextImpl {
     constructor(kdf, params) {
       super(kdf, params.exporterSecret);
@@ -1186,7 +1186,7 @@ var RelayTextCrypto = (() => {
     }
   };
 
-  // ../../relay-v18-work/security/node_modules/@hpke/core/esm/src/mutex.js
+  // node_modules/@hpke/core/esm/src/mutex.js
   var __classPrivateFieldGet = function(receiver, state, kind, f) {
     if (kind === "a" && !f) throw new TypeError("Private accessor was defined without a getter");
     if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver)) throw new TypeError("Cannot read private member from an object whose class did not declare it");
@@ -1216,7 +1216,7 @@ var RelayTextCrypto = (() => {
   };
   _Mutex_locked = /* @__PURE__ */ new WeakMap();
 
-  // ../../relay-v18-work/security/node_modules/@hpke/core/esm/src/recipientContext.js
+  // node_modules/@hpke/core/esm/src/recipientContext.js
   var __classPrivateFieldGet2 = function(receiver, state, kind, f) {
     if (kind === "a" && !f) throw new TypeError("Private accessor was defined without a getter");
     if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver)) throw new TypeError("Cannot read private member from an object whose class did not declare it");
@@ -1251,7 +1251,7 @@ var RelayTextCrypto = (() => {
   };
   _RecipientContextImpl_mutex = /* @__PURE__ */ new WeakMap();
 
-  // ../../relay-v18-work/security/node_modules/@hpke/core/esm/src/senderContext.js
+  // node_modules/@hpke/core/esm/src/senderContext.js
   var __classPrivateFieldGet3 = function(receiver, state, kind, f) {
     if (kind === "a" && !f) throw new TypeError("Private accessor was defined without a getter");
     if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver)) throw new TypeError("Cannot read private member from an object whose class did not declare it");
@@ -1293,14 +1293,14 @@ var RelayTextCrypto = (() => {
   };
   _SenderContextImpl_mutex = /* @__PURE__ */ new WeakMap();
 
-  // ../../relay-v18-work/security/node_modules/@hpke/core/esm/src/utils.js
+  // node_modules/@hpke/core/esm/src/utils.js
   function checkAuthSupport(kem) {
     if ("auth" in kem && kem.auth === false) {
       throw new NotSupportedError("Auth and AuthPSK modes are not supported by this KEM");
     }
   }
 
-  // ../../relay-v18-work/security/node_modules/@hpke/core/esm/src/cipherSuiteNative.js
+  // node_modules/@hpke/core/esm/src/cipherSuiteNative.js
   var LABEL_BASE_NONCE = new Uint8Array([
     98,
     97,
@@ -1568,7 +1568,7 @@ var RelayTextCrypto = (() => {
     }
   };
 
-  // ../../relay-v18-work/security/node_modules/@hpke/core/esm/src/kems/dhkemNative.js
+  // node_modules/@hpke/core/esm/src/kems/dhkemNative.js
   var DhkemP256HkdfSha256Native = class extends Dhkem {
     constructor() {
       const kdf = new HkdfSha256Native();
@@ -1607,7 +1607,7 @@ var RelayTextCrypto = (() => {
     }
   };
 
-  // ../../relay-v18-work/security/node_modules/@hpke/core/esm/src/native.js
+  // node_modules/@hpke/core/esm/src/native.js
   var CipherSuite = class extends CipherSuiteNative {
   };
   var DhkemP256HkdfSha256 = class extends DhkemP256HkdfSha256Native {
