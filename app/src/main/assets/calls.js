@@ -1,9 +1,75 @@
 /* Relay foreground WebRTC mesh: authenticated database signaling, no media recording. */
 (function(global){
 "use strict";
+// Locally rendered costume props. No images or landmarks leave this device apart
+// from the normal outgoing video. FaceDetector is optional; centered props are
+// the fallback on browsers without it.
+const CALL_FILTERS=Object.freeze(["none","cat","clown","party","alien"]);
+function propStar(g,x,y,r,color){
+ g.beginPath();for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,k=i%2?r*.48:r;const px=x+Math.cos(a)*k,py=y+Math.sin(a)*k;i?g.lineTo(px,py):g.moveTo(px,py);}g.closePath();g.fillStyle=color;g.fill();
+}
+function drawCallProps(g,kind,box){
+ if(kind==="none"||!box)return;
+ const {x,y,width:w,height:h}=box;g.save();g.translate(x+w/2,y+h/2);g.scale(w,h);g.lineCap="round";g.lineJoin="round";
+ const circle=(x,y,r,c)=>{g.beginPath();g.ellipse(x,y,r,r*.82,0,0,Math.PI*2);g.fillStyle=c;g.fill();};
+ const line=(x1,y1,x2,y2,c,width=.025)=>{g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.strokeStyle=c;g.lineWidth=width;g.stroke();};
+ const ear=(x,dir)=>{g.beginPath();g.moveTo(x-.18,-.35);g.lineTo(x+dir*.055,-.84);g.lineTo(x+.18,-.35);g.closePath();g.fillStyle="#583341";g.fill();g.strokeStyle="#fff0dd";g.lineWidth=.018;g.stroke();g.beginPath();g.moveTo(x-.095,-.43);g.lineTo(x+dir*.049,-.7);g.lineTo(x+.095,-.43);g.closePath();g.fillStyle="#ff9bae";g.fill();};
+ if(kind==="cat"){
+  ear(-.32,-1);ear(.32,1);circle(0,.12,.075,"#ff86a6");
+  for(const dir of [-1,1])for(let i=0;i<3;i++)line(dir*.13,.16+i*.065,dir*.56,.1+i*.13,"#fff4ec",.018);
+ }else if(kind==="clown"){
+  circle(0,.13,.13,"#ff365b");circle(-.033,.09,.035,"#ffbbc4");
+  for(const dir of [-1,1]){circle(dir*.34,.2,.075,"#ffb640");propStar(g,dir*.28,-.22,.13,"#ffe064");}
+  g.fillStyle="#41e4c1";g.beginPath();g.moveTo(-.05,.57);g.lineTo(-.27,.45);g.lineTo(-.27,.71);g.closePath();g.fill();g.beginPath();g.moveTo(.05,.57);g.lineTo(.27,.45);g.lineTo(.27,.71);g.closePath();g.fill();circle(0,.57,.07,"#ff6da8");
+ }else if(kind==="party"){
+  line(-.14,-.1,.14,-.1,"#fff9d7",.045);propStar(g,-.25,-.1,.245,"#ffca42");propStar(g,.25,-.1,.245,"#d19bff");
+  circle(-.25,-.1,.095,"#392047");circle(.25,-.1,.095,"#392047");
+  for(let i=0;i<6;i++){const a=Math.PI+i*Math.PI/5;propStar(g,Math.cos(a)*.67,Math.sin(a)*.65,.06,i%2?"#67f5c9":"#ff9dbb");}
+ }else if(kind==="alien"){
+  line(-.25,-.45,-.4,-.76,"#77eb67",.055);line(.25,-.45,.4,-.76,"#77eb67",.055);circle(-.4,-.76,.10,"#b6ff78");circle(.4,-.76,.1,"#b6ff78");
+  for(const dir of [-1,1]){circle(dir*.25,-.12,.225,"#76ec83");circle(dir*.25,-.12,.155,"#183a3a");circle(dir*.28,-.18,.055,"#d9ffcd");}
+  circle(0,.16,.06,"#89f8b5");
+ }
+ g.restore();
+}
+class CallFilterPipeline {
+ constructor(raw,kind){this.raw=raw;this.kind=kind;this.face=null;this.detecting=false;this.closed=false;this.detector=null;this.lastDetect=0;}
+ async start(){
+  const video=this.video=document.createElement("video"),canvas=this.canvas=document.createElement("canvas");
+  if(typeof canvas.captureStream!=="function")throw Error("Live filters aren’t supported on this device.");
+  video.className="relay-filter-source";video.muted=true;video.playsInline=true;video.autoplay=true;video.setAttribute("aria-hidden","true");video.srcObject=new MediaStream([this.raw]);document.body.appendChild(video);
+  try{
+   await video.play();
+   if(!video.videoWidth||!video.videoHeight)await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{video.removeEventListener("loadeddata",ready);reject(Error("Camera filter could not start."));},2200);const ready=()=>{clearTimeout(timer);resolve();};video.addEventListener("loadeddata",ready,{once:true});if(video.readyState>=2&&video.videoWidth)ready();});
+   if(this.closed||this.raw.readyState==="ended"||!video.videoWidth)throw Error("Camera filter could not start.");
+   const scale=Math.min(1,720/Math.max(video.videoWidth,video.videoHeight));canvas.width=Math.max(2,Math.round(video.videoWidth*scale/2)*2);canvas.height=Math.max(2,Math.round(video.videoHeight*scale/2)*2);
+   this.g=canvas.getContext("2d",{alpha:false});if(!this.g)throw Error("Camera effects are unavailable.");
+   if(typeof global.FaceDetector==="function"){try{this.detector=new global.FaceDetector({fastMode:true,maxDetectedFaces:1});}catch{}}
+   this.draw();
+   this.output=canvas.captureStream(18).getVideoTracks()[0];if(!this.output)throw Error("Camera effects are unavailable.");
+   this.timer=setInterval(()=>this.draw(),56);
+   return this.output;
+  }catch(e){this.dispose();throw e;}
+ }
+ draw(){
+  if(this.closed||this.video.readyState<2||this.raw.readyState==="ended")return;
+  const {canvas,g,video}=this,w=canvas.width,h=canvas.height;
+  // Preserve the camera framing; costume props track a detected face when supported.
+  g.drawImage(video,0,0,w,h);
+  if(this.detector&&!this.detecting&&Date.now()-this.lastDetect>250){
+   this.detecting=true;this.lastDetect=Date.now();
+   Promise.resolve().then(()=>this.detector?.detect(video)).then(faces=>{const b=faces?.[0]?.boundingBox;if(!this.closed)this.face=b?{x:b.x*w/video.videoWidth,y:b.y*h/video.videoHeight,width:b.width*w/video.videoWidth,height:b.height*h/video.videoHeight}:null;}).catch(()=>{this.detector=null;this.face=null;}).finally(()=>{this.detecting=false;});
+  }
+  const fw=Math.min(w*.52,h*.48),fh=fw*1.2;
+  const face=this.face||{x:(w-fw)/2,y:h*.46-fh/2,width:fw,height:fh};
+  if(this.kind!=="none")drawCallProps(g,this.kind,face);
+ }
+ dispose(){if(this.closed)return;this.closed=true;clearInterval(this.timer);if(this.output)this.output.stop();if(this.video){this.video.pause();this.video.srcObject=null;this.video.remove();}this.face=null;this.detector=null;}
+}
+
 class CallController {
  constructor(api,config,hooks={}){
-  this.api=api;this.cfg=config;this.hooks=hooks;this.active=null;this.peers=new Map();this.stream=null;this.videoTrack=null;this.audioTrack=null;this.timer=null;this.ticking=false;this.lastSignal=0;this.lastBeat=0;this.muted=false;this.speaker=true;this.facing="user";this.startedAt=0;this.joining=false;this.videoBusy=false;
+  this.api=api;this.cfg=config;this.hooks=hooks;this.active=null;this.peers=new Map();this.stream=null;this.videoTrack=null;this.cameraTrack=null;this.filterPipe=null;this.pendingFilterPipe=null;this.filter="none";this.audioTrack=null;this.timer=null;this.ticking=false;this.lastSignal=0;this.lastBeat=0;this.muted=false;this.speaker=true;this.facing="user";this.startedAt=0;this.joining=false;this.videoBusy=false;
  }
  get uid(){return this.api.session?.user?.id;}
  async start(conversation,mode){
@@ -12,7 +78,7 @@ class CallController {
   await this.join(id,conversation,mode,false);
  }
  async join(id,conversation,mode,incoming=true){
-  if(this.active)throw new Error("You're already in a call.");
+  if(this.active||this.joining)throw new Error("You're already in a call.");
   if(!navigator.mediaDevices?.getUserMedia||!global.RTCPeerConnection)throw new Error("This device does not support WebRTC calls.");
   let stream;this.joining=true;this.facing="user";
   const audio={echoCancellation:{ideal:true},noiseSuppression:{ideal:true},autoGainControl:{ideal:true}};
@@ -23,11 +89,11 @@ class CallController {
    if(!stream.getAudioTracks().length)throw Error("Microphone unavailable");
   }catch(e){stream?.getTracks().forEach(t=>t.stop());try{await this.api.rpc("leave_call",{p_call:id,p_state:"declined"});}catch{}throw new Error("Allow the microphone to join a call.");}
   finally{this.joining=false;}
-  this.active={id,conversation,mode};this.stream=stream;this.audioTrack=stream.getAudioTracks()[0];this.audioTrack.enabled=true;this.videoTrack=stream.getVideoTracks()[0]||null;this.muted=false;this.speaker=mode==="video";this.lastSignal=0;this.lastBeat=0;this.startedAt=Date.now();
-  if(this.videoTrack)this.watchVideo(this.videoTrack);
+  this.active={id,conversation,mode};this.stream=stream;this.audioTrack=stream.getAudioTracks()[0];this.audioTrack.enabled=true;this.videoTrack=stream.getVideoTracks()[0]||null;this.cameraTrack=this.videoTrack;this.filter="none";this.muted=false;this.speaker=mode==="video";this.lastSignal=0;this.lastBeat=0;this.startedAt=Date.now();
+  if(this.cameraTrack)this.watchCamera(this.cameraTrack);
   this.audioTrack.onended=()=>{if(this.active)this.hooks.error?.(new Error("Microphone disconnected. Rejoin to restore audio."));};
   try{
-   await this.beat();this.native(true);this.hooks.change?.();this.hooks.local?.(stream);if(wantsVideo&&!this.videoTrack)this.hooks.error?.(new Error("Camera unavailable. Voice is connected; turn video on when ready."));await this.tick();this.timer=setInterval(()=>void this.tick(),1000);
+   await this.beat();this.native(true);this.hooks.change?.();this.hooks.local?.(stream);if(wantsVideo&&!this.videoTrack)this.hooks.error?.(new Error("Camera unavailable. Voice is connected; turn video on when ready."));await this.tick();if(this.active?.id===id)this.timer=setInterval(()=>void this.tick(),1000);
   }catch(e){await this.leave();throw e;}
  }
  async beat(){
@@ -128,31 +194,70 @@ class CallController {
  }
  reconnect(){for(const s of this.peers.values()){clearTimeout(s.restartTimer);s.restartTimer=null;s.restarts=0;try{s.pc.restartIce();}catch(e){this.hooks.error?.(e);}}}
  videoConstraints(){return {facingMode:{ideal:this.facing},width:{ideal:960},height:{ideal:720},frameRate:{ideal:24,max:30}};}
- watchVideo(track){track.onended=()=>{if(this.videoTrack===track){this.videoTrack=null;this.stream?.removeTrack(track);this.hooks.local?.(this.stream);}};}
+ watchCamera(track){track.onended=()=>{if(this.cameraTrack===track&&this.active){this.stopFilter();this.cameraTrack=null;void this.replaceVideo(null).catch(e=>this.hooks.error?.(e));}};}
+ stopFilter(){this.pendingFilterPipe?.dispose();this.pendingFilterPipe=null;this.filterPipe?.dispose();this.filterPipe=null;this.filter="none";}
  async replaceVideo(track){
-  const old=this.videoTrack;this.videoTrack=track||null;
-  if(old)this.stream.removeTrack(old);
-  if(track){this.stream.addTrack(track);this.watchVideo(track);}
+  if(!this.active||!this.stream)throw Error("The call has ended.");
+  const active=this.active.id,old=this.videoTrack;
+  if(old===track)return;
+  this.videoTrack=track||null;
+  if(old)this.stream.removeTrack(old);if(track)this.stream.addTrack(track);
   const results=await Promise.allSettled([...this.peers.values()].map(s=>s.videoSender.replaceTrack(track)));
-  if(old)old.stop();
-  if(results.some(x=>x.status==="rejected")){this.reconnect();this.hooks.error?.(new Error("Video is reconnecting."));}
+  if(this.active?.id!==active)return;
+  if(results.some(x=>x.status==="rejected")){
+   if(track)this.stream.removeTrack(track);this.videoTrack=old;if(old)this.stream.addTrack(old);
+   await Promise.allSettled([...this.peers.values()].map(s=>s.videoSender.replaceTrack(old)));
+   this.hooks.local?.(this.stream);throw Error("Couldn’t switch the video source. Try again.");
+  }
   this.hooks.local?.(this.stream);
+ }
+ async applyFilter(kind){
+  if(!CALL_FILTERS.includes(kind))throw Error("Unknown filter.");
+  if(!this.cameraTrack||!this.active)throw Error("Turn your camera on first.");
+  const active=this.active.id,raw=this.cameraTrack,old=this.filterPipe;
+  if(kind===this.filter)return;
+  if(kind!=="none"&&old){old.kind=kind;this.filter=kind;this.hooks.local?.(this.stream);return;}
+  if(kind==="none"){await this.replaceVideo(raw);if(this.active?.id!==active)return;this.stopFilter();this.hooks.local?.(this.stream);return;}
+  const pipe=new CallFilterPipeline(raw,kind);this.pendingFilterPipe=pipe;
+  try{
+   const output=await pipe.start();
+   if(this.active?.id!==active||this.cameraTrack!==raw){pipe.dispose();return;}
+   await this.replaceVideo(output);
+   if(this.active?.id!==active||this.cameraTrack!==raw){pipe.dispose();return;}
+   this.filterPipe=pipe;this.filter=kind;this.hooks.local?.(this.stream);
+  }catch(e){pipe.dispose();throw e;}finally{if(this.pendingFilterPipe===pipe)this.pendingFilterPipe=null;}
+ }
+ async setFilter(kind){
+  if(this.videoBusy)return;
+  this.videoBusy=true;try{await this.applyFilter(kind);}finally{this.videoBusy=false;}
+ }
+ async releaseCamera(){
+  await this.replaceVideo(null);this.stopFilter();const raw=this.cameraTrack;this.cameraTrack=null;raw?.stop();
+ }
+ async acquireCamera(id){
+  const stream=await navigator.mediaDevices.getUserMedia({video:this.videoConstraints(),audio:false}),track=stream.getVideoTracks()[0];
+  if(!track||this.active?.id!==id){stream.getTracks().forEach(t=>t.stop());return false;}
+  this.cameraTrack=track;this.watchCamera(track);
+  try{await this.replaceVideo(track);if(this.active?.id!==id){track.stop();return false;}return true;}
+  catch(e){if(this.cameraTrack===track)this.cameraTrack=null;track.stop();throw e;}
  }
  async toggleVideo(){
   if(!this.active||this.videoBusy)return false;
   this.videoBusy=true;const id=this.active.id;
   try{
-   if(this.videoTrack){await this.replaceVideo(null);return false;}
-   const stream=await navigator.mediaDevices.getUserMedia({video:this.videoConstraints(),audio:false}),track=stream.getVideoTracks()[0];
-   if(!track||this.active?.id!==id){stream.getTracks().forEach(t=>t.stop());return false;}
-   await this.replaceVideo(track);return true;
+   if(this.cameraTrack){await this.releaseCamera();this.hooks.local?.(this.stream);return false;}
+   return await this.acquireCamera(id);
   }finally{this.videoBusy=false;}
  }
  async flipCamera(){
-  if(!this.active||!this.videoTrack||this.videoBusy)return false;
-  this.videoBusy=true;const id=this.active.id;this.facing=this.facing==="user"?"environment":"user";
-  try{await this.replaceVideo(null);const stream=await navigator.mediaDevices.getUserMedia({video:this.videoConstraints(),audio:false}),track=stream.getVideoTracks()[0];if(!track||this.active?.id!==id){stream.getTracks().forEach(t=>t.stop());return false;}await this.replaceVideo(track);return true;}
-  finally{this.videoBusy=false;}
+  if(!this.active||!this.cameraTrack||this.videoBusy)return false;
+  this.videoBusy=true;const id=this.active.id,filter=this.filter,previous=this.facing;
+  try{
+   await this.releaseCamera();if(this.active?.id!==id)return false;this.facing=previous==="user"?"environment":"user";
+   try{if(!await this.acquireCamera(id))return false;}catch(e){this.facing=previous;try{await this.acquireCamera(id);}catch{}throw e;}
+   if(filter!=="none")try{await this.applyFilter(filter);}catch(e){this.hooks.error?.(e);}
+   return true;
+  }finally{this.videoBusy=false;}
  }
  native(on){
   const n=global.RelayNative;if(!n)return;
@@ -163,10 +268,10 @@ class CallController {
  async leave(notify=true){
   const old=this.active;this.active=null;clearInterval(this.timer);this.timer=null;
   for(const s of this.peers.values()){clearTimeout(s.restartTimer);s.pc.close();}this.peers.clear();
-  for(const t of this.stream?.getTracks()||[])t.stop();this.stream=null;this.videoTrack=null;this.audioTrack=null;this.startedAt=0;
+  this.stopFilter();const raw=this.cameraTrack;this.cameraTrack=null;raw?.stop();for(const t of this.stream?.getTracks()||[])t.stop();this.stream=null;this.videoTrack=null;this.audioTrack=null;this.startedAt=0;
   if(old)this.native(false);
-  if(notify&&old){try{await this.api.rpc("leave_call",{p_call:old.id,p_state:"left"});}catch{}}
   this.hooks.change?.();
+  if(notify&&old){try{await this.api.rpc("leave_call",{p_call:old.id,p_state:"left"});}catch{}}
  }
 }
 global.RelayCalls=CallController;

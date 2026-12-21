@@ -194,7 +194,7 @@ let pendingTrust=null,securityError="",replyDraft=null,messageReactions=[],pinne
 const textMarker="Encrypted message";
 const textDirectoryCache=new Map(),textDirectoryInflight=new Map(),pendingTextRows=new Map();
 let chatPoll=null,homeJob=null,chatLoadJob=null,chatLoadCid=null,bootLoading=false;
-const cachedTextDirectory=(cid)=>{const x=textDirectoryCache.get(cid);return x?.owner===uid()&&Date.now()-x.at<8000?x.directory:null;};
+const cachedTextDirectory=(cid)=>{const x=textDirectoryCache.get(cid);return x?.owner===uid()&&Date.now()-x.at<8000&&x.directory.roster===chatRoster(state.members,cid)?x.directory:null;};
 
 async function ensureTextDevice(){
  const owner=uid();if(!owner)throw Error("Sign in to Relay");
@@ -240,11 +240,11 @@ async function fetchTextDirectory(cid,{approve=false}={}){
  const missing=ids.filter(id=>!active.some(x=>x.user_id===id));
  // Remember revoked public keys locally so older messages can still be authenticated.
  const senders=new Map(all.filter(x=>known.get(x.id)===x.public_key).map(x=>[x.id,x]));
- return {device:d,active,senders,changed,missing,fingerprint};
+ return {device:d,active,senders,changed,missing,fingerprint,roster:ids.sort().join("|")};
 }
-async function decodeTextRows(cid,rows){
+async function decodeTextRows(cid,rows,{quiet=false}={}){
  if(!rows.some(r=>r.e2ee))return rows;
- const owner=uid(),current=()=>uid()===owner&&state.chat?.id===cid&&state.view==="chat";
+ const owner=uid(),current=()=>!quiet&&uid()===owner&&state.chat?.id===cid&&state.view==="chat";
  let directory;
  try{directory=await textDirectory(cid);if(rows.some(m=>m.e2ee?.boxes?.some(b=>b.d===directory.device.id)&&!directory.senders.has(m.e2ee_sender)))directory=await textDirectory(cid,{force:true});}catch(e){
   if(current()){securityError=e.message;pendingTrust=null;}
@@ -255,8 +255,13 @@ async function decodeTextRows(cid,rows){
  const decoded=await Promise.all(rows.map(async m=>{
   if(!m.e2ee)return m;
   const ownBox=m.e2ee.boxes?.some(b=>b.d===directory.device.id);
-  if(!ownBox)return {...m,body:"Encrypted on an earlier device.",textLocked:true,lockReason:"previous-device"};
-  const sender=directory.senders.get(m.e2ee_sender);
+  if(!ownBox)return {...m,body:"Not encrypted for this device or account.",textLocked:true,lockReason:"previous-device"};
+  let sender=directory.senders.get(m.e2ee_sender);
+  if(!sender&&C.validUUID(m.sender_id)&&C.validUUID(m.e2ee_sender)){
+   // Authenticate departed group members with a previously verified local pin.
+   const pins=await RelayTextCrypto.getLocal("pins:"+owner+":"+m.sender_id).catch(()=>null),pub=pins?.[m.e2ee_sender];
+   if(typeof pub==="string"&&/^04[0-9a-f]{128}$/.test(pub))sender={id:m.e2ee_sender,user_id:m.sender_id,public_key:pub};
+  }
   if(!sender&&directory.changed.length){needsTrust=true;return {...m,body:"New encryption device.",textLocked:true,lockAction:"review-text-device"};}
   try{if(!sender)throw Error("Unknown sender device");const body=await RelayTextCrypto.openText(m,m.e2ee,directory.device,sender);return {...m,body};}
   catch{failed=true;return {...m,body:"Couldn't decrypt this text.",textLocked:true,lockAction:"retry-text"};}
@@ -352,12 +357,13 @@ async function fetchHome(force=false){
  if(uid()!==owner)return;
  if(!me?.[0])throw new Error("This login is not a registered Relay account.");
  state.me=me[0];if(!textDevice&&!textDeviceJob)void refreshTextSetup();state.profiles=new Map((profiles||[]).map(p=>[p.id,p]));state.profiles.set(owner,state.me);
- state.friendships=friendships||[];state.blocks=blocks||[];state.conversations=chats||[];state.members=members||[];
+ state.friendships=friendships||[];state.blocks=blocks||[];state.conversations=chats||[];pruneChatSnapshots(state.members,members||[],state.conversations);state.members=members||[];
  if(state.view==="chat"&&state.chat?.kind==="group"&&!state.members.some(m=>m.conversation_id===state.chat.id&&m.user_id===owner&&m.status==="accepted")){state.chat=null;state.messages=[];state.view="";hideSheet();closeViewer();render();toast("You’re no longer in this group.");}
  if(initial){bootLoading=false;render();}
  const ids=allowedChats().map(c=>c.id);
  const recent=ids.length?await getMessages({conversation_id:"in.("+ids.join(",")+")",order:"created_at.desc",limit:"200"},"id,conversation_id,sender_id,body,kind,created_at"):[];
  if(uid()!==owner)return;
+ queueChatPreloads(recent);
  const flickIds=(recent||[]).filter(m=>m.flick).map(m=>m.id);
  const [secondary,opens]=await Promise.all([extra,flickIds.length?api.get("flick_opens",{select:"message_id,user_id,opened_at",message_id:"in.("+flickIds.join(",")+")"}).catch(()=>state.opens):[]]);
  if(uid()!==owner)return;
@@ -369,7 +375,7 @@ async function fetchHome(force=false){
  for(const m of recent||[]){if(!state.latest.has(m.conversation_id))state.latest.set(m.conversation_id,m);const c=state.conversations.find(x=>x.id===m.conversation_id);if(m.sender_id!==owner&&c&&Date.parse(m.created_at)>Math.max(new Date(myMembership(c)?.last_read_at||0).getTime()||0,inboxOpenedAt(c.id)))state.unread.set(c.id,(state.unread.get(c.id)||0)+1);}
  const snapshot=JSON.stringify([[...state.sparks],state.opens.length,state.views.length,[...state.unopened],state.me,state.friendships,state.conversations,state.members.map(m=>m.conversation_id+m.user_id+m.status),state.posts,state.reactions,state.calls,state.callMembers,[...state.latest],[...state.unread]]);
  const changed=snapshot!==state.lastHomeKey;state.lastHomeKey=snapshot;
- if(force||changed){if(!state.navDragging&&!state.modal&&!state.view&&state.tab!=="camera"&&!state.attachment&&!state.mediaStream&&!callsController.active&&!document.activeElement?.matches("input,textarea,select"))render();}
+ if(force||changed){if(!state.navDragging&&!state.modal&&!state.view&&state.tab!=="camera"&&!state.attachment&&!state.mediaStream&&!document.activeElement?.matches("input,textarea,select"))render();}
 }
 // Keep the chat inside the visual viewport, not the iOS layout viewport.
 // WebKit may pan the visual viewport independently when focusing a textarea.
@@ -429,6 +435,54 @@ document.addEventListener("focusin",e=>{if(e.target.id==="message-input"){syncCh
 window.addEventListener("resize",syncChatViewport,{passive:true});
 window.visualViewport?.addEventListener("resize",syncChatViewport,{passive:true});
 let chatRawSignature="",chatAuxAt=0;
+const chatSnapshots=new Map(),chatRawRequests=new Map();
+let preloadOwner=null,preloadRunning=false,preloadRequested=[],preloadEpoch=0;
+function chatRoster(members,cid){return members.filter(m=>m.conversation_id===cid&&m.status==="accepted").map(m=>m.user_id).sort().join("|");}
+function forgetChatSnapshot(cid){chatSnapshots.delete(cid);textDirectoryCache.delete(cid);}
+function pruneChatSnapshots(previous,next,conversations){
+ const permitted=new Set(conversations.map(c=>c.id));
+ for(const cid of new Set([...chatSnapshots.keys(),...textDirectoryCache.keys()])){
+  if(!permitted.has(cid)||chatRoster(previous,cid)!==chatRoster(next,cid))forgetChatSnapshot(cid);
+ }
+}
+function readChatSnapshot(cid){
+ const snap=chatSnapshots.get(cid);if(!snap||snap.owner!==uid()||Date.now()-snap.at>90000||snap.roster!==chatRoster(state.members,cid))return null;
+ return snap;
+}
+function rememberChatSnapshot(cid,owner,raw,ordered,roster=chatRoster(state.members,cid)){
+ if(uid()!==owner||roster!==chatRoster(state.members,cid)||!state.conversations.some(c=>c.id===cid&&myMembership(c)?.status==="accepted"))return;
+ chatSnapshots.delete(cid);chatSnapshots.set(cid,{owner,at:Date.now(),signature:JSON.stringify(raw||[]),rows:ordered,roster});
+ while(chatSnapshots.size>6)chatSnapshots.delete(chatSnapshots.keys().next().value);
+}
+function fetchChatRaw(cid){
+ const owner=uid(),key=owner+":"+cid;let job=chatRawRequests.get(key);if(job)return job;
+ job=getMessages({conversation_id:"eq."+cid,order:"created_at.desc",limit:"150"},"*").finally(()=>{if(chatRawRequests.get(key)===job)chatRawRequests.delete(key);});
+ chatRawRequests.set(key,job);return job;
+}
+function queueChatPreloads(recent){
+ if(!state.me||document.hidden||callsController.active)return;
+ const owner=uid(),allowed=new Set(allowedChats().map(c=>c.id));
+ if(preloadOwner!==owner){preloadOwner=owner;preloadRequested=[];}
+ const first=[...new Set((recent||[]).map(m=>m.conversation_id))].filter(id=>allowed.has(id)&&id!==state.chat?.id).slice(0,4);
+ preloadRequested=first.filter(id=>{
+  const snap=readChatSnapshot(id);
+  if(!snap)return true;
+  const latest=recent.find(m=>m.conversation_id===id);
+  return !!latest&&snap.rows.at(-1)?.id!==latest.id;
+ });
+ if(preloadRunning||!preloadRequested.length)return;
+ const epoch=preloadEpoch;preloadRunning=true;
+ setTimeout(async()=>{
+  try{
+   while(uid()===owner&&epoch===preloadEpoch&&preloadRequested.length&&!document.hidden&&!callsController.active){
+    const cid=preloadRequested.shift();if(!allowedChats().some(c=>c.id===cid)||state.chat?.id===cid)continue;
+    const roster=chatRoster(state.members,cid);
+    try{const raw=await fetchChatRaw(cid);if(uid()!==owner||epoch!==preloadEpoch)return;const rows=await decodeTextRows(cid,raw||[],{quiet:true});if(epoch!==preloadEpoch||state.chat?.id===cid)continue;rememberChatSnapshot(cid,owner,raw,[...rows].reverse(),roster);}catch{}
+   }
+  }finally{if(epoch===preloadEpoch)preloadRunning=false;}
+ },120);
+}
+
 async function loadChat(force=false){
  if(!state.chat||state.view!=="chat")return;
  const cid=state.chat.id;if(chatLoadJob&&chatLoadCid===cid){if(!force)return chatLoadJob;const old=chatLoadJob;await old.catch(()=>{});if(state.chat?.id!==cid||state.view!=="chat")return;if(chatLoadJob===old){chatLoadJob=null;chatLoadCid=null;}if(chatLoadJob)return chatLoadJob;}
@@ -437,18 +491,19 @@ async function loadChat(force=false){
 }
 async function fetchChat(force=false){
  const current=state.chat.id,owner=uid(),still=()=>uid()===owner&&state.chat?.id===current&&state.view==="chat";
- const raw=await getMessages({conversation_id:"eq."+current,order:"created_at.desc",limit:"150"},"*");
+ const roster=chatRoster(state.members,current),raw=await fetchChatRaw(current);
  if(!still())return;
  const signature=JSON.stringify(raw||[]),changed=signature!==chatRawSignature;
  let ordered=state.messages;
  if(force||changed||ordered.some(m=>m.textLocked&&m.lockAction)){
   const rows=await decodeTextRows(current,raw||[]);if(!still())return;
-  ordered=rows.reverse();state.messages=ordered;chatRawSignature=signature;
+  ordered=[...rows].reverse();state.messages=ordered;chatRawSignature=signature;
   for(const m of ordered)pendingTextRows.delete(m.id);
   const key=JSON.stringify(ordered.map(x=>[x.id,x.textLocked||false,x.body]));
   if(force||key!==state.lastChatKey){state.lastChatKey=key;refreshChatMessages(force);refreshPinned();}
   
  }
+ rememberChatSnapshot(current,owner,raw,ordered,roster);
  if(force||changed||Date.now()-chatAuxAt>6000){
   chatAuxAt=Date.now();void loadSharedWall(current);
   const ids=ordered.map(m=>m.id),fids=ordered.filter(m=>m.flick).map(m=>m.id);
@@ -677,7 +732,7 @@ function addMembersSheet(cid){const inGroup=new Set(state.members.filter(m=>m.co
 function newChatSheet(){
  let friends=acceptedFriends();sheet("New chat",friends.length?'<form id="new-chat-form"><div class="fieldlabel">Group name (for multiple friends)</div><label class="field"><input name="name" maxlength="64" placeholder="Weekend crew"></label><div class="section-title">Choose friends</div>'+friends.map(p=>'<label class="user-row">'+avatar(p)+'<div class="grow"><b>'+esc(display(p))+'</b><div class="muted">@'+esc(p.username)+'</div></div><input type="checkbox" name="friend" value="'+p.id+'" style="accent-color:var(--accent);width:22px;height:22px"></label>').join("")+'<button type="submit" class="btn full" style="margin-top:18px">Create chat</button></form>':empty("users","No accepted friends yet","Add someone first.","tab-friends","Find friends"),"new-chat");
 }
-async function openChat(id,{openUnreadFlick=false}={}){const c=state.conversations.find(x=>x.id===id);if(!c||myMembership(c)?.status!=="accepted")throw new Error("Conversation is unavailable.");hideSheet();stopTyping();cancelVoice();stopCamera();state.chat=c;state.view="chat";legacyHistory=false;pendingTrust=null;replyDraft=null;messageReactions=[];pinnedMessage=null;state.messages=[];chatRawSignature="";chatAuxAt=0;state.lastChatKey="";securityError="";sharedWall=null;wallSeq++;render();if(!textPolicy)void refreshTextSetup().then(()=>{if(textPolicy&&state.chat?.id===id&&state.view==="chat")void loadChat(true).catch(()=>{});});else void textDirectory(id).catch(()=>{});await loadChat(true);if(state.view==="chat"&&state.chat?.id===id){pinChatBottom();requestAnimationFrame(()=>{if(state.chat?.id===id)scrollChatBottom();});if(openUnreadFlick&&!viewer){const first=state.messages.find(m=>m.flick&&m.sender_id!==uid()&&!openedBy(m.id,uid()));if(first)await openFlick(first.id);}}}
+async function openChat(id,{openUnreadFlick=false}={}){const c=state.conversations.find(x=>x.id===id);if(!c||myMembership(c)?.status!=="accepted")throw new Error("Conversation is unavailable.");hideSheet();stopTyping();cancelVoice();stopCamera();state.chat=c;state.view="chat";legacyHistory=false;pendingTrust=null;replyDraft=null;messageReactions=[];pinnedMessage=null;const snap=readChatSnapshot(id);state.messages=snap?.rows||[];chatRawSignature=snap?.signature||"";chatAuxAt=0;state.lastChatKey=snap?JSON.stringify(snap.rows.map(x=>[x.id,x.textLocked||false,x.body])):"";securityError="";sharedWall=null;wallSeq++;render();if(!textPolicy)void refreshTextSetup().then(()=>{if(textPolicy&&state.chat?.id===id&&state.view==="chat")void loadChat(true).catch(()=>{});});else void textDirectory(id).catch(()=>{});await loadChat(!snap);if(state.view==="chat"&&state.chat?.id===id){pinChatBottom();requestAnimationFrame(()=>{if(state.chat?.id===id)scrollChatBottom();});if(openUnreadFlick&&!viewer){const first=state.messages.find(m=>m.flick&&m.sender_id!==uid()&&!openedBy(m.id,uid()));if(first)await openFlick(first.id);}}}
 function chatScreen(){const c=state.chat,other=c.kind==="direct"?state.members.find(m=>m.conversation_id===c.id&&m.user_id!==uid())?.user_id:null,sp=state.sparks.get(c.id),n=state.members.filter(m=>m.conversation_id===c.id&&m.status==="accepted").length;
  const who='<button class="chat-who" data-action="'+(other?"friend-profile":"chat-options")+'" data-id="'+esc(other||"")+'"><span class="cw-av">'+avatarFor(c)+(other?petBuddy(profile(other),"s"):"")+'</span><span class="grow"><b>'+esc(titleFor(c))+friendEmoji(c)+(other?modBadge(other):"")+'</b><small>'+(sp?'<span class="spk">⚡ '+sp.days+'</span>':"")+'<span class="cw-sub">'+(c.kind==="group"?n+" people":"Private chat")+'</span><span class="cw-typing">typing…</span></small></span></button>';
  return '<div class="screen chat-screen chat2 '+(prefs.chatLayout==="bubbles"?"layout-bubbles":"layout-thread")+'">'+chatWall(c.id)+'<header class="chat-head2 chat-head3"><div class="ch-row">'+btn("back","Back","back","flat")+who+btn("start-voice","Voice call","phone","gbtn callv")+btn("start-video","Video call","video","gbtn callc")+btn("chat-style","Chat style and background","palette","gbtn",c.id)+(c.kind==="group"?btn("chat-options","Group options","more","gbtn"):"")+'</div></header>'+'<div id="chat-call-banner"></div><div id="pinned-message">'+pinBar()+'</div><div id="message-list" class="message-list">'+messageHtml()+'</div><div id="typing-status" class="typing-status" role="status" hidden></div><div id="reply-draft">'+replyBar()+'</div><form id="message-form" class="composer2"'+(legacyHistory?' hidden':'')+' >'+btn("quick-camera","Send a Flick","camera","capmini",c.id)+'<label class="field glassfield"><textarea name="message" id="message-input" rows="1" maxlength="4000" placeholder="Message '+esc(c.kind==="group"?titleFor(c):display(profile(other))||"")+'…"></textarea>'+btn("attach-chat","Attach","image","flat")+btn("voice-note","Voice note","mic","flat")+'</label><button type="submit" class="iconbtn sendbtn" aria-label="Send">'+icon("send")+'</button></form></div>';}
@@ -701,26 +756,27 @@ function pinBar(){if(!pinnedMessage||legacyHistory)return "";return '<div class=
 function refreshPinned(){const el=$("pinned-message");if(el)el.innerHTML=pinBar();}
 function reactionHtml(id){const rows=messageReactions.filter(r=>r.message_id===id&&MESSAGE_EMOJIS.includes(r.emoji));const counts=new Map();for(const r of rows)counts.set(r.emoji,(counts.get(r.emoji)||0)+1);
  return counts.size?'<div class="msg-reactions">'+[...counts].map(([e,n])=>'<button type="button" class="react-pill '+(rows.some(r=>r.emoji===e&&r.user_id===uid())?"mine":"")+'" data-action="react-message" data-id="'+esc(id+"|"+e)+'">'+e+' '+n+'</button>').join("")+'</div>':"";}
+function chatMedia(m){return m.kind==="video"?'<button class="chat-video-card" data-action="view-chat-video" data-id="'+esc(m.id)+'" aria-label="Play video"><span class="chat-video-play">▶</span><span><b>Video</b><small>Tap to watch</small></span></button>':mediaTag(m.media_path,m.kind);}
 function messageHtml(){
  const visible=visibleChatMessages(),receiptId=legacyHistory?null:C.latestReceiptMessageId(visible,uid());
  return (legacyHistory?'<button class="history-return" data-action="legacy-history">Back to new texts</button>':"")+(visible.length?'<div class="date-divider">'+(legacyHistory?"Archived history · not end-to-end encrypted":"Conversation")+'</div>'+visible.map((m,i)=>{
   if(m.lockReason==="previous-device"){
    if(visible[i-1]?.lockReason==="previous-device")return "";
    let count=1;while(visible[i+count]?.lockReason==="previous-device")count++;
-   return '<div id="msg-'+esc(m.id)+'" class="locked-history-card">'+icon("lock",true)+'<div><b>'+count+' earlier encrypted '+(count===1?"text":"texts")+'</b><small>Available on the devices that originally received them. New texts will appear here.</small></div></div>';
+   return '<div id="msg-'+esc(m.id)+'" class="locked-history-card">'+icon("lock",true)+'<div><b>'+count+' earlier encrypted '+(count===1?"text":"texts")+'</b><small>Available on the devices and accounts that originally received them. Group members can exchange new texts without adding each other.</small></div></div>';
   }
   const mine=m.sender_id===uid(),reply=m.reply_to?state.messages.find(x=>x.id===m.reply_to):null;
   if(prefs.chatLayout!=="bubbles"){
    const prev=visible[i-1],head=!prev||prev.sender_id!==m.sender_id||new Date(m.created_at)-new Date(prev.created_at)>5*60000;
    const q=m.reply_to?'<button class="msg-quote" data-action="jump-msg" data-id="'+esc(m.reply_to)+'"><b>'+esc(reply?display(profile(reply.sender_id)):"Reply")+'</b><small>'+esc(snippet(reply))+'</small></button>':"";
-   const body=m.flick?flickCard(m,mine):q+(m.kind==="text"?'<div class="tl-text">'+esc(m.body)+lockedTextAction(m)+'</div>':mediaTag(m.media_path,m.kind)+(m.body?'<div class="tl-text">'+esc(m.body)+'</div>':""))+reactionHtml(m.id);
+   const body=m.flick?flickCard(m,mine):q+(m.kind==="text"?'<div class="tl-text">'+esc(m.body)+lockedTextAction(m)+'</div>':chatMedia(m)+(m.body?'<div class="tl-text">'+esc(m.body)+'</div>':""))+reactionHtml(m.id);
    const rr=m.flick?"":readReceipt(m,receiptId);
    return '<div id="msg-'+esc(m.id)+'" class="tl-msg'+(head?" head":"")+(mine?" mine":"")+'">'+(head?tlHead(m,mine):"")+'<div class="tl-body">'+body+(m.flick?"":'<button class="message-actions" data-action="message-options" data-id="'+esc(m.id)+'" aria-label="Message options">'+icon("more",true)+'</button>')+'</div>'+(rr?'<div class="tl-meta">'+rr+'</div>':"")+'</div>';
   }
   if(m.flick)return '<div id="msg-'+esc(m.id)+'" class="message-wrap '+(mine?"mine":"")+'">'+(!mine?avatar(profile(m.sender_id),"s"):"")+flickCard(m,mine)+'</div><div class="meta-time">'+esc(time(m.created_at))+'</div>';
   const quote=m.reply_to?'<button class="msg-quote" data-action="jump-msg" data-id="'+esc(m.reply_to)+'"><b>'+esc(reply?display(profile(reply.sender_id)):"Reply")+'</b><small>'+esc(snippet(reply))+'</small></button>':"";
-  return '<div id="msg-'+esc(m.id)+'" class="message-wrap '+(mine?"mine":"")+'">'+(!mine?avatar(profile(m.sender_id),"s"):"")+'<div class="bubble '+(mine?"mine":"")+'">'+(!mine&&state.chat.kind==="group"?'<div class="sender-tag">'+esc(display(profile(m.sender_id)))+'</div>':"")+quote+(m.kind==="text"?esc(m.body)+lockedTextAction(m):mediaTag(m.media_path,m.kind)+(m.body?'<div>'+esc(m.body)+'</div>':""))+reactionHtml(m.id)+'</div><button class="message-actions" data-action="message-options" data-id="'+esc(m.id)+'" aria-label="Message options">'+icon("more",true)+'</button></div><div class="meta-time">'+esc(time(m.created_at))+readReceipt(m,receiptId)+'</div>';
- }).join(""):empty("chat",legacyHistory?"No older messages":"Say hello",legacyHistory?"Older history is read-only.":"Send a message."));
+  return '<div id="msg-'+esc(m.id)+'" class="message-wrap '+(mine?"mine":"")+'">'+(!mine?avatar(profile(m.sender_id),"s"):"")+'<div class="bubble '+(mine?"mine":"")+'">'+(!mine&&state.chat.kind==="group"?'<div class="sender-tag">'+esc(display(profile(m.sender_id)))+'</div>':"")+quote+(m.kind==="text"?esc(m.body)+lockedTextAction(m):chatMedia(m)+(m.body?'<div>'+esc(m.body)+'</div>':""))+reactionHtml(m.id)+'</div><button class="message-actions" data-action="message-options" data-id="'+esc(m.id)+'" aria-label="Message options">'+icon("more",true)+'</button></div><div class="meta-time">'+esc(time(m.created_at))+readReceipt(m,receiptId)+'</div>';
+ }).join(""):(!legacyHistory&&chatRawSignature===""?'<div class="chat-load-placeholder" role="status"><span class="camera-spinner"></span>Loading chat…</div>':empty("chat",legacyHistory?"No older messages":"Say hello",legacyHistory?"Older history is read-only.":"Send a message.")));
 }
 function updateCallBanner(){const el=$("chat-call-banner");if(!el||!state.chat)return;const call=state.calls.find(x=>x.conversation_id===state.chat.id);el.innerHTML=call&&!callsController.active?'<div class="pending-banner" style="margin:7px 12px"><div class="row">'+icon("phone")+'<div class="grow"><b>Active '+esc(call.mode)+' call</b></div><button class="btn inline" data-action="join-call" data-id="'+call.id+'">Join</button></div></div>':"";}
 async function sendMessage(body,kind="text",path=null,conversation=state.chat?.id,flick=false,options={}){
@@ -933,6 +989,7 @@ function attachCameraStream(stream){
  v.play().then(()=>{if(typeof v.requestVideoFrameCallback!=="function")ready();}).catch(()=>{if(v.isConnected)cameraError("Camera couldn't start. Switch cameras or use Gallery.");});
 }
 async function startCamera(){
+ if(callsController.active){cameraError("Camera is in use by your call.");return;}
  if(cameraStarting)return;
  if(!navigator.mediaDevices?.getUserMedia){cameraError("This device doesn't support camera capture. Use Gallery.");return;}
  const gen=++cameraGeneration;cameraStarting=true;
@@ -996,40 +1053,64 @@ function shareScreen(){const chats=allowedChats().sort((a,b)=>((state.sparks.get
 async function sendShare(){if(!state.attachment||(!state.shareTargets.size&&!state.shareMoment))throw new Error("Pick a friend or your Story.");let successes=0;const failures=[];const thumb=attachmentUrl;toast("Sending…");for(const id of [...state.shareTargets]){try{await sendFile(state.attachment,id,true,true);state.shareTargets.delete(id);successes++;}catch(e){failures.push(e.message);}}if(state.shareMoment){try{await postMedia("","moment",state.attachment);state.shareMoment=false;successes++;}catch(e){failures.push(e.message);}}if(failures.length){render();throw new Error(successes+" sent. "+failures[0]+" Retry remaining selections.");}const blobUrl=thumb?URL.createObjectURL(state.attachment):null;if(blobUrl)URL.revokeObjectURL(blobUrl);clearAttachment();state.quickTarget=null;state.tab="chats";state.view="";await loadHome(true);render();hap("confirm");toast("Sent ⚡");}
 function cancelVoice(){const rec=state.voiceRecorder;state.voiceRecorder=null;if(rec?.state==="recording")rec.stop();}
 async function recordVoice(){
+ if(callsController.active){toast("Your microphone is in use by the call.");return;}
  if(state.voiceRecorder?.state==="recording"){state.voiceRecorder.stop();return;}
  if(!globalThis.MediaRecorder)throw new Error("Voice notes aren't supported on this device.");
  const stream=await navigator.mediaDevices.getUserMedia({audio:true});const mime=supportedMime("audio");const chunks=[];const cid=state.chat.id;const rec=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);state.voiceRecorder=rec;rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};rec.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());if(state.voiceRecorder!==rec)return;state.voiceRecorder=null;const b=new Blob(chunks,{type:C.cleanMime(rec.mimeType)||"audio/webm"});document.querySelector('[data-action="voice-note"]')?.classList.remove("danger");if(b.size)try{await sendFile(b,cid);}catch(e){err(e);}};rec.start();document.querySelector('[data-action="voice-note"]')?.classList.add("danger");toast("Recording voice note. Tap microphone again to send.");setTimeout(()=>{if(rec.state==="recording")rec.stop();},60000);
 }
-let callTickTimer=null,callAudioBlocked=false,callNotice="",incomingShown=null;
+let callTickTimer=null,callAudioBlocked=false,callNotice="",incomingShown=null,callFocus=null,callPosition=null,callDrag=null,callSuppressClick=0;
+const CALL_EFFECTS=[["none","Original","✦"],["cat","Cat ears","🐱"],["clown","Clown","🔴"],["party","Party glasses","⭐"],["alien","Alien","👽"]];
+const callSurface=()=>$("relay-call-surface");
 const callsController=new RelayCalls(api,RELAY_CONFIG,{
  change:()=>{
   if(callsController.active){
-   state.callReturn={tab:state.tab,view:state.view,chat:state.chat};stopCamera();cancelVoice();hideSheet();state.remoteStreams.clear();callAudioBlocked=false;callNotice="";state.view="call";render();
+   state.callReturn=callReturnSnapshot();stopCamera();cancelVoice();hideSheet();state.remoteStreams.clear();callAudioBlocked=false;callNotice="";callFocus=null;callPosition=null;callDrag=null;state.view="call";render();
    clearInterval(callTickTimer);callTickTimer=setInterval(updateCallStatus,1000);
   }else{
-   clearInterval(callTickTimer);callTickTimer=null;state.remoteStreams.clear();state.localCallStream=null;callNotice="";callAudioBlocked=false;
-   if(state.view==="call"){state.view=state.callReturn?.view||"";state.tab=state.callReturn?.tab||"chats";state.chat=state.callReturn?.chat||null;state.callReturn=null;render();}
+   clearInterval(callTickTimer);callTickTimer=null;state.remoteStreams.clear();state.localCallStream=null;callNotice="";callAudioBlocked=false;callFocus=null;callPosition=null;callDrag=null;
+   if(state.modal==="call-menu"||state.modal==="call-filters")hideSheet();
+   const full=state.view==="call";if(full)restoreCallReturn();state.callReturn=null;removeCallSurface();if(state.me)render();
   }
  },
  local:s=>{state.localCallStream=s;updateCallTile(uid(),s,"local");updateCallControls();},
- remote:(id,s,status)=>{const before=state.remoteStreams.get(id)?.status;if(status==="connected"&&before!==status)callNotice="";state.remoteStreams.set(id,{s,status});updateCallTile(id,s,status);updateCallStatus();},
- remove:id=>{state.remoteStreams.delete(id);const el=document.querySelector('[data-peer="'+id+'"]');if(el){if(callConversation()?.kind==="group")el.remove();else resetCallTile(el);}updateCallStatus();},
+ remote:(id,s,status)=>{const before=state.remoteStreams.get(id)?.status;if(status==="connected"&&before!==status)callNotice="";state.remoteStreams.set(id,{s,status});updateCallTile(id,s,status);updateCallControls();updateCallStatus();},
+ remove:id=>{state.remoteStreams.delete(id);const el=callSurface()?.querySelector('[data-peer="'+id+'"]');if(el){if(callConversation()?.kind==="group")el.remove();else resetCallTile(el);}if(callFocus===id)callFocus=null;updateCallLayout();updateCallStatus();},
  participants:()=>updateCallStatus(),
  error:e=>{callNotice=e.message||"Connecting…";updateCallStatus();},
  title:a=>titleFor(state.conversations.find(c=>c.id===a.conversation))
 });
+function callReturnSnapshot(){return {tab:state.tab,view:state.view==="call"?"":state.view,chat:state.chat,person:state.person,personReturn:state.personReturn,settingsPage:state.settingsPage};}
+function restoreCallReturn(){
+ const prev=state.callReturn||{};state.tab=prev.tab||"chats";state.view=prev.view||"";state.chat=prev.chat||null;
+ if(state.view==="person"){state.person=prev.person||null;state.personReturn=prev.personReturn||null;if(!state.person)state.view="";}
+ if(state.view==="settings")state.settingsPage=prev.settingsPage||"";
+ if(state.view==="share"&&!state.attachment)state.view="";
+ if(state.tab==="camera"&&!state.view){state.tab="chats";}
+ if(state.view==="chat"&&(!state.chat||!state.conversations.some(c=>c.id===state.chat.id&&myMembership(c)?.status==="accepted"))){state.view="";state.chat=null;}
+}
+function minimizeCall(){
+ if(!callsController.active||state.view!=="call")return;
+ hideSheet();restoreCallReturn();render();if(state.view==="chat")void loadChat(true).catch(()=>{});hap("tick");
+}
+function expandCall(){
+ if(!callsController.active||state.view==="call")return;
+ state.callReturn=callReturnSnapshot();stopTyping();cancelVoice();stopCamera();hideSheet();if(viewer)closeViewer();document.activeElement?.blur?.();state.view="call";render();hap("tick");
+}
+function removeCallSurface(){
+ const root=callSurface();if(root){for(const el of root.querySelectorAll("video,audio")){el.pause();el.srcObject=null;}root.remove();}
+}
 function callConversation(){return state.conversations.find(c=>c.id===callsController.active?.conversation);}
 function callPeerId(c=callConversation()){return c?.kind==="direct"?state.members.find(m=>m.conversation_id===c.id&&m.user_id!==uid()&&m.status==="accepted")?.user_id:null;}
 function callIcon(g,off=false){return icon(g)+(off?'<span class="call-icon-slash" aria-hidden="true"></span>':"");}
 function callControl(action,label,g,{on=false,off=false,end=false}={}){
  return '<button type="button" class="call-control'+(on?" on":"")+(end?" end":"")+'" data-action="'+action+'" aria-label="'+esc(label)+'"'+(end?"":' aria-pressed="'+Boolean(on)+'"')+'><span class="iconbtn">'+callIcon(g,off)+'</span><span class="call-control-label">'+esc(label)+'</span></button>';
 }
-function callControls(){return callControl("mute-call",callsController.muted?"Unmute":"Mute","mic",{on:callsController.muted,off:callsController.muted})+callControl("video-call-toggle","Video","video",{on:!!callsController.videoTrack,off:!callsController.videoTrack})+callControl("speaker-call","Speaker","speaker",{on:callsController.speaker})+callControl("call-menu","More","more")+callControl("leave-call","End","end",{end:true});}
-function callTile(id,label,local=false){return '<div class="call-tile call-person'+(local?" local-person":"")+'" data-peer="'+esc(id)+'"><div class="call-avatar-wrap">'+avatar(profile(id),"xl")+'</div><video playsinline autoplay muted></video>'+(local?"":'<audio autoplay playsinline></audio>')+'<div class="call-tile-caption"><b>'+esc(label)+'</b><span class="call-tile-state">'+(local?"You":"Connecting…")+'</span></div></div>';}
+function callControls(){return callControl("mute-call",callsController.muted?"Unmute":"Mute","mic",{on:callsController.muted,off:callsController.muted})+callControl("video-call-toggle","Video","video",{on:!!callsController.cameraTrack,off:!callsController.cameraTrack})+callControl("speaker-call","Speaker","speaker",{on:callsController.speaker})+callControl("call-menu","More","more")+callControl("leave-call","End","end",{end:true});}
+function callTile(id,label,local=false){return '<div class="call-tile call-person'+(local?" local-person":"")+'" data-peer="'+esc(id)+'" data-action="call-focus" data-id="'+esc(id)+'" role="button" tabindex="0" aria-label="Focus '+esc(label)+' camera"><div class="call-avatar-wrap">'+avatar(profile(id),"xl")+'</div><video playsinline autoplay muted disablepictureinpicture></video>'+(local?"":'<audio autoplay playsinline></audio>')+'<div class="call-tile-caption"><b>'+esc(label)+'</b><span class="call-tile-state">'+(local?"You":"Connecting…")+'</span></div></div>';}
 function callScreen(){
  const c=callConversation(),group=c?.kind==="group",peer=callPeerId(c),ids=[...state.remoteStreams.keys()],mode=callsController.active?.mode||"voice",name=titleFor(c)||"Relay call",video=mode==="video"||!!callsController.videoTrack;
  const grid=group?callTile(uid(),"You",true)+ids.map(id=>callTile(id,display(profile(id)))).join(""):(peer?callTile(peer,display(profile(peer))):"")+callTile(uid(),"You",true);
- return '<div class="screen call-screen call-refresh '+(group?"group-call":video?"video-call":"voice-call")+'" data-call-id="'+esc(callsController.active?.id||"")+'"><header class="relay-call-head">'+btn("back","Leave call","back","call-head-btn")+'<div class="grow"><b>'+esc(name)+'</b><small id="call-mode-label">'+(group?"Group call":video?"Video call":"Voice call")+'</small></div>'+btn("call-menu","Call options","more","call-head-btn")+'</header><div class="call-status-line"><span id="call-count" class="call-state-chip">Connecting</span><time id="call-time">00:00</time></div><div class="call-stage"><div id="call-grid" class="call-grid">'+grid+'</div></div><div class="call-feedback"><span id="call-status" role="status">Waiting for friends…</span><button class="call-reconnect" data-action="call-reconnect" hidden>Reconnect</button><button class="call-reconnect" data-action="call-enable-audio" hidden>Enable audio</button></div><button class="call-flip" data-action="call-flip" hidden>'+icon("flip",true)+' Flip camera</button><div class="call-controls" id="relay-call-controls">'+callControls()+'</div></div>';
+ return '<div id="relay-call-surface" class="screen call-screen call-refresh '+(group?"group-call":video?"video-call":"voice-call")+'" data-call-id="'+esc(callsController.active?.id||"")+'" aria-label="Active call"><header class="relay-call-head">'+btn("call-minimize","Minimize call","back","call-head-btn")+'<div class="grow"><b>'+esc(name)+'</b><small id="call-mode-label">'+(group?"Group call":video?"Video call":"Voice call")+'</small></div>'+btn("call-menu","Call options","more","call-head-btn")+'</header><div class="call-mini-head"><span class="call-mini-live"><i></i><span id="mini-call-time">00:00</span></span><button type="button" data-action="call-expand" class="call-mini-expand" aria-label="Return to call">↗</button></div><div class="call-status-line"><span id="call-count" class="call-state-chip">Connecting</span><time id="call-time">00:00</time></div><div class="call-stage"><div id="call-grid" class="call-grid">'+grid+'</div></div><div class="call-mini-footer"><button class="call-mini-title" type="button" data-action="call-expand">'+esc(name)+'</button><button type="button" class="call-mini-end" data-action="leave-call" aria-label="End call">'+icon("end",true)+'</button></div><div class="call-feedback"><span id="call-status" role="status">Waiting for friends…</span><button class="call-reconnect" data-action="call-reconnect" hidden>Reconnect</button><button class="call-reconnect" data-action="call-enable-audio" hidden>Enable audio</button></div><div class="call-extras"><button class="call-flip" data-action="call-flip" hidden>'+icon("flip",true)+' Flip camera</button><button class="call-filter-pill" data-action="call-filters" hidden>✦ Effects</button><button class="call-minimize-pill" data-action="call-minimize">↙ Minimize</button></div><div class="call-controls" id="relay-call-controls">'+callControls()+'</div></div>';
 }
 function resetCallTile(tile){tile.classList.remove("video","call-connected","reconnecting");for(const media of tile.querySelectorAll("video,audio")){media.pause();media.srcObject=null;}const status=tile.querySelector(".call-tile-state");if(status)status.textContent="Waiting…";}
 function syncCallMedia(element,tracks,muted){
@@ -1039,37 +1120,111 @@ function syncCallMedia(element,tracks,muted){
   element.srcObject=tracks.length?new MediaStream(tracks):null;
  }
  element.muted=muted;
- if(tracks.length&&element.paused){
-  element.play().catch(()=>{if(!muted&&state.view==="call"){callAudioBlocked=true;updateCallStatus();}});
- }
+ if(tracks.length&&element.paused)element.play().catch(()=>{if(!muted&&callsController.active){callAudioBlocked=true;updateCallStatus();}});
 }
 function updateCallTile(id,stream,status){
- if(state.view!=="call")return;
- let tile=document.querySelector('[data-peer="'+id+'"]');if(!tile&&$("call-grid")){$("call-grid").insertAdjacentHTML("beforeend",callTile(id,display(profile(id))));tile=document.querySelector('[data-peer="'+id+'"]');}if(!tile)return;
+ const root=callSurface();if(!root||!callsController.active)return;
+ let tile=root.querySelector('[data-peer="'+id+'"]');if(!tile&&$("call-grid")){$("call-grid").insertAdjacentHTML("beforeend",callTile(id,display(profile(id))));tile=root.querySelector('[data-peer="'+id+'"]');}if(!tile)return;
  const local=id===uid(),videoTracks=(stream?.getVideoTracks()||[]).filter(t=>t.readyState!=="ended"),audioTracks=(stream?.getAudioTracks()||[]).filter(t=>t.readyState!=="ended");
- // Keep sound in an independent audio element. Muted, inline video never carries audio.
  syncCallMedia(tile.querySelector("video"),videoTracks,true);
  if(!local)syncCallMedia(tile.querySelector("audio"),audioTracks,false);
  const showing=videoTracks.some(t=>t.enabled&&!t.muted);tile.classList.toggle("video",showing);tile.classList.toggle("mirror",local&&callsController.facing==="user");
  tile.classList.toggle("call-connected",status==="connected");tile.classList.toggle("reconnecting",["failed","disconnected"].includes(status));
  const label=tile.querySelector(".call-tile-state");if(label)label.textContent=local?(callsController.muted?"Muted":showing?"Your camera":"You"):status==="connected"?(showing?"Video on":"Camera off"):["failed","disconnected"].includes(status)?"Reconnecting…":"Connecting…";
- updateCallStatus();
+ updateCallLayout();updateCallStatus();
+}
+function callLayoutSelection(ids,videoIds,localId,chosen,group,mini){
+ const rem=ids.filter(id=>id!==localId);
+ const defaultId=rem.find(id=>videoIds.includes(id))||rem[0]||ids[0]||null;
+ const selected=ids.includes(chosen)?chosen:defaultId;
+ return {primary:mini||!group?selected:ids.includes(chosen)?chosen:null,miniPrimary:selected};
+}
+function updateCallLayout(){
+ const root=callSurface();if(!root)return;
+ const group=root.classList.contains("group-call"),tiles=[...root.querySelectorAll(".call-person")],mini=root.classList.contains("call-minimized");
+ const video=root.classList.contains("video-call")||group&&tiles.some(t=>t.classList.contains("video"));
+ const ids=tiles.map(t=>t.dataset.peer),videoIds=tiles.filter(t=>t.classList.contains("video")).map(t=>t.dataset.peer);
+ const {primary,miniPrimary}=callLayoutSelection(ids,videoIds,uid(),callFocus,group,mini);
+ root.classList.toggle("group-focused",group&&!!primary&&!mini);root.classList.toggle("mini-voice",mini&&!video);
+ for(const tile of tiles){
+  const id=tile.dataset.peer,main=id===primary;tile.classList.toggle("call-main-tile",main);tile.classList.toggle("call-small-tile",!main&&!!primary);tile.classList.toggle("mini-primary",id===miniPrimary);
+  tile.tabIndex=mini?-1:0;tile.setAttribute("aria-pressed",String(main));
+ }
+}
+function focusCallTile(id){
+ if(!callsController.active)return;if(state.view!=="call"){expandCall();return;}
+ const root=callSurface();if(!root?.querySelector('[data-peer="'+id+'"]'))return;
+ if(root.classList.contains("group-call"))callFocus=callFocus===id?null:id;
+ else if(root.classList.contains("video-call"))callFocus=id;
+ updateCallLayout();hap("tick");
 }
 function updateCallControls(){
- if(state.view!=="call")return;const el=$("relay-call-controls");if(el)el.innerHTML=callControls();
- const flip=document.querySelector(".call-flip");if(flip)flip.hidden=!callsController.videoTrack;
- const root=app.querySelector(".call-refresh");if(root&&!root.classList.contains("group-call")){const v=callsController.active?.mode==="video"||!!callsController.videoTrack||[...state.remoteStreams.values()].some(x=>x.s?.getVideoTracks().some(t=>t.enabled&&!t.muted));root.classList.toggle("video-call",v);root.classList.toggle("voice-call",!v);const label=$("call-mode-label");if(label)label.textContent=v?"Video call":"Voice call";}
+ const root=callSurface();if(!root||!callsController.active)return;
+ const el=$("relay-call-controls"),markup=callControls();if(el&&el.dataset.markup!==markup){el.innerHTML=markup;el.dataset.markup=markup;}
+ const flip=root.querySelector(".call-flip"),filter=root.querySelector(".call-filter-pill");
+ if(flip)flip.hidden=!callsController.cameraTrack;if(filter){filter.hidden=!callsController.cameraTrack;filter.textContent=callsController.filter!=="none"?"✦ "+(CALL_EFFECTS.find(x=>x[0]===callsController.filter)?.[1]||"Effects"):"✦ Effects";}
+ if(!root.classList.contains("group-call")){const v=callsController.active?.mode==="video"||!!callsController.videoTrack||[...state.remoteStreams.values()].some(x=>x.s?.getVideoTracks().some(t=>t.enabled&&!t.muted));root.classList.toggle("video-call",v);root.classList.toggle("voice-call",!v);const label=$("call-mode-label");if(label)label.textContent=v?"Video call":"Voice call";}
+ updateCallLayout();
 }
 function updateCallStatus(){
- if(state.view!=="call"||!callsController.active)return;
+ const root=callSurface();if(!root||!callsController.active)return;
  const rem=[...state.remoteStreams.values()],connected=rem.filter(x=>x.status==="connected").length,failed=rem.some(x=>["failed","disconnected"].includes(x.status));
  const status=$("call-count");if(status){status.textContent=failed?"Reconnecting…":connected?(callConversation()?.kind==="group"?(connected+1)+" connected":"Connected"):"Connecting…";status.classList.toggle("connected",!failed&&connected>0);status.classList.toggle("reconnecting",failed);}
- const timer=$("call-time"),s=Math.max(0,Math.floor((Date.now()-callsController.startedAt)/1000));if(timer)timer.textContent=Math.floor(s/60).toString().padStart(2,"0")+":"+(s%60).toString().padStart(2,"0");
+ const timer=$("call-time"),s=Math.max(0,Math.floor((Date.now()-callsController.startedAt)/1000)),time=String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0");if(timer)timer.textContent=time;
+ const miniTimer=$("mini-call-time");if(miniTimer)miniTimer.textContent=failed?"Reconnecting":time;
  const feedback=$("call-status");if(feedback)feedback.textContent=callAudioBlocked?"Tap Enable audio if you can’t hear your friend.":failed?"Trying to restore the connection…":callNotice||(!rem.length?"Waiting for friends…":connected?"":"Connecting media…");
- const retry=document.querySelector('[data-action="call-reconnect"]');if(retry)retry.hidden=!failed;
- const audio=document.querySelector('[data-action="call-enable-audio"]');if(audio)audio.hidden=!callAudioBlocked;
+ const retry=root.querySelector('[data-action="call-reconnect"]');if(retry)retry.hidden=!failed;
+ const audio=root.querySelector('[data-action="call-enable-audio"]');if(audio)audio.hidden=!callAudioBlocked;
 }
-function resumeCallAudio(){callAudioBlocked=false;for(const el of app.querySelectorAll(".call-tile audio"))if(el.srcObject)el.play().catch(()=>{callAudioBlocked=true;updateCallStatus();});updateCallStatus();}
+function resumeCallAudio(){callAudioBlocked=false;for(const el of callSurface()?.querySelectorAll(".call-tile audio")||[])if(el.srcObject)el.play().catch(()=>{callAudioBlocked=true;updateCallStatus();});updateCallStatus();}
+function clampCallPosition(x,y,w,h,viewport){
+ const margin=12;const minX=viewport.left+margin,minY=viewport.top+margin;
+ return {x:Math.min(Math.max(x,minX),Math.max(minX,viewport.left+viewport.width-w-margin)),y:Math.min(Math.max(y,minY),Math.max(minY,viewport.top+viewport.height-h-margin))};
+}
+function positionMiniCall(){
+ const root=callSurface();if(!root?.classList.contains("call-minimized"))return;
+ const v=window.visualViewport,viewport={left:v?.offsetLeft||0,top:v?.offsetTop||0,width:v?.width||innerWidth,height:v?.height||innerHeight};
+ const w=root.offsetWidth,h=root.offsetHeight;
+ const p=clampCallPosition(callPosition?.x??(viewport.left+viewport.width-w-14),callPosition?.y??(viewport.top+94),w,h,viewport);
+ root.style.left=p.x+"px";root.style.top=p.y+"px";
+}
+function wireCallDrag(root){
+ root.addEventListener("pointerdown",e=>{
+  if(!root.classList.contains("call-minimized")||e.button!==0||e.target.closest("button"))return;
+  const box=root.getBoundingClientRect();callDrag={id:e.pointerId,x:e.clientX,y:e.clientY,left:box.left,top:box.top,moved:false};root.setPointerCapture?.(e.pointerId);
+ });
+ root.addEventListener("pointermove",e=>{
+  const d=callDrag;if(!d||d.id!==e.pointerId)return;
+  const dx=e.clientX-d.x,dy=e.clientY-d.y;if(!d.moved&&Math.hypot(dx,dy)<7)return;
+  d.moved=true;root.classList.add("dragging");callPosition={x:d.left+dx,y:d.top+dy};positionMiniCall();e.preventDefault();
+ });
+ const finish=(e,cancel=false)=>{
+  const d=callDrag;if(!d||d.id!==e.pointerId)return;callDrag=null;root.classList.remove("dragging");
+  if(d.moved){callPosition={x:parseFloat(root.style.left),y:parseFloat(root.style.top)};callSuppressClick=Date.now()+350;}
+  else if(!cancel){expandCall();callSuppressClick=Date.now()+350;}
+ };
+ root.addEventListener("pointerup",e=>finish(e));root.addEventListener("pointercancel",e=>finish(e,true));root.addEventListener("lostpointercapture",e=>finish(e,true));
+ root.addEventListener("keydown",e=>{if((e.key==="Enter"||e.key===" ")&&e.target.matches(".call-person")){e.preventDefault();focusCallTile(e.target.dataset.peer);}});
+}
+function syncCallSurface(){
+ if(!callsController.active||!state.me){removeCallSurface();return;}
+ let root=callSurface();if(root?.dataset.callId!==callsController.active.id){
+  removeCallSurface();document.body.insertAdjacentHTML("beforeend",callScreen());root=callSurface();wireCallDrag(root);
+ }
+ const mini=state.view!=="call";
+ root.classList.toggle("call-minimized",mini);root.classList.toggle("call-full",!mini);
+ if(!mini){root.style.removeProperty("left");root.style.removeProperty("top");}
+ if(state.localCallStream)updateCallTile(uid(),state.localCallStream,"local");
+ for(const [id,o]of state.remoteStreams)updateCallTile(id,o.s,o.status);
+ updateCallControls();updateCallStatus();if(mini)positionMiniCall();
+}
+function callFilterSheet(){
+ if(!callsController.cameraTrack){toast("Turn on your camera to try effects.");return;}
+ sheet("Camera effects",'<p class="muted call-effect-hint">Costume effects are visible to everyone on the call. On devices without face tracking, center your face in the frame.</p><div class="call-effects-grid">'+CALL_EFFECTS.map(([id,label,glyph])=>'<button class="call-effect'+(callsController.filter===id?" selected":"")+'" data-action="call-set-filter" data-id="'+id+'" aria-pressed="'+(callsController.filter===id)+'"><span>'+glyph+'</span><b>'+label+'</b></button>').join("")+'</div>',"call-filters");
+}
+window.addEventListener("resize",positionMiniCall,{passive:true});
+window.visualViewport?.addEventListener("resize",positionMiniCall,{passive:true});
+window.visualViewport?.addEventListener("scroll",positionMiniCall,{passive:true});
 function incomingCallSheet(c){
  if(!c||callsController.active)return;const conv=state.conversations.find(x=>x.id===c.conversation_id),name=titleFor(conv)||display(profile(c.creator));incomingShown=c.id;state.modal="ring";syncNativeBack();
  overlay.innerHTML='<div class="relay-ring" role="dialog" aria-modal="true" aria-label="Incoming call"><button class="ring-close iconbtn" data-action="close-modal" aria-label="Minimize incoming call">'+icon("back")+'</button><div class="ring-brand">'+relayMark()+'<b>Relay</b></div><div class="ring-main"><div class="ring-avatar">'+avatar(profile(c.creator),"xl")+'</div><h1>'+esc(name)+'</h1><p>Incoming '+esc(c.mode)+' call</p><span class="call-state-chip reconnecting">Ringing</span></div><div class="ring-controls"><button class="ring-action decline" data-action="decline-call" data-id="'+esc(c.id)+'"><span>'+icon("end")+'</span>Decline</button><button class="ring-action answer" data-action="join-call" data-id="'+esc(c.id)+'"><span>'+icon("phone")+'</span>Answer</button></div></div>';
@@ -1095,11 +1250,11 @@ function syncNativeBack(){try{window.RelayNative?.setCanGoBack?.(!!(state.modal|
 function render(){
  syncNativeBack();
  if(state.view!=="chat"){stopTyping();keyboardPinTimers.forEach(clearTimeout);keyboardPinTimers=[];keyboardPinUntil=0;document.documentElement.style.removeProperty("--chat-viewport-height");}
- if(!state.me){authScreen();syncDock();return;}
+ if(!state.me){authScreen();syncDock();removeCallSurface();return;}
  if(mustUpdate()){if(state.modal)hideSheet();state.updateReturn={view:state.view,chat:state.chat};state.updateStage=state.updateStage&&state.updateStage!=="error"?state.updateStage:(window.RelayNative?.canInstallUpdates?.()===false?"permission":"ready");stopCamera();state.view="update";}
  const key=screenKey(),prevKey=state.screenKey;state.screenKey=key;
  renderInner();
- syncDock();
+ syncDock();syncCallSurface();
  if(key!==prevKey)animateScreen(prevKey,key);
  requestAnimationFrame(ownerBurst);
 }
@@ -1122,15 +1277,15 @@ function renderInner(){
  else if(state.view==="person"){app.innerHTML=personScreen();hydrate();}
  else if(state.view==="settings")app.innerHTML=settingsScreen();
  else if(state.view==="share"){app.innerHTML=shareScreen();if(preparingShot)$("shot-preview")?.appendChild(preparingShot.canvas);}
- else if(state.view==="call"){if(app.querySelector(".call-refresh")?.dataset.callId!==callsController.active?.id)app.innerHTML=callScreen();if(state.localCallStream)updateCallTile(uid(),state.localCallStream,"local");for(const [id,o]of state.remoteStreams)updateCallTile(id,o.s,o.status);updateCallControls();updateCallStatus();}
+ else if(state.view==="call"){if(!app.querySelector(".call-placeholder"))app.innerHTML='<div class="screen call-screen call-placeholder" aria-hidden="true"></div>';}
  else if(state.tab==="camera"){app.innerHTML=cameraScreen();wireShutter();wireCameraGestures();if(state.mediaStream)attachCameraStream(state.mediaStream);else void startCamera();}
  else{app.innerHTML=state.tab==="friends"?friendsScreen():state.tab==="moments"?momentsScreen():state.tab==="profile"?profileScreen():chatHome();hydrate();if(state.tab==="profile"&&state.myPhotos==null&&!state.loadingPhotos){state.loadingPhotos=true;loadMyPhotos().finally(()=>{state.loadingPhotos=false;});}}
 }
-function selectTab(tab){if(callsController.active)return;const changed=tab!==state.tab||!!state.view;stopTyping();if(changed){document.activeElement?.blur?.();hap("tick");}cancelVoice();hideSheet();if(tab!=="camera")stopCamera();if(state.attachment||preparingShot)clearAttachment();state.quickTarget=null;state.view="";state.tab=tab;render();if(changed){const sc=document.scrollingElement;if(sc)sc.scrollTop=0;}}
-function stopSession(){state.isOwner=false;state.ownerId=null;state.isMod=false;state.mods=new Set();modsAt=0;window.__relayOwner=false;applyPrefs();clearInterval(chatPoll);homeJob=null;chatLoadJob=null;chatLoadCid=null;chatRawSignature="";chatAuxAt=0;textDirectoryCache.clear();textDirectoryInflight.clear();pendingTextRows.clear();clearInterval(gemmaTimer);gemmaTimer=null;gemmaRows=[];gemmaRequest=null;gemmaRecent=false;gemmaSnapshot="";window.RelayNative?.clearGemmaResult?.();webPushRegistered=false;pushEndpoint="";textDevice=null;textDeviceJob=null;textDeviceUser=null;textPolicy=null;pendingTrust=null;legacyHistory=false;replyDraft=null;messageReactions=[];pinnedMessage=null;sharedWall=null;wallSeq++;stopTyping();clearInterval(typingInterval);noticeIds.clear();noticeReady=false;typingNoticeSeen.clear();typingNoticeAt=0;state.myPhotos=null;state.person=null;cancelVoice();clearInterval(state.poll);stopCamera();clearAttachment();state.me=null;state.chat=null;state.profiles.clear();state.friendships=[];state.blocks=[];state.conversations=[];state.members=[];state.posts=[];state.reactions=[];state.calls=[];state.callMembers=[];state.opens=[];state.views=[];state.latest.clear();state.unread.clear();state.unopened.clear();state.sparks.clear();state.messages=[];state.lastHomeKey="";state.view="";state.tab=launchTab();state.authStage="welcome";hideSheet();if(callsController.active)void callsController.leave(false);}
+function selectTab(tab){if(callsController.active&&tab==="camera"){toast("Your camera is in use by the call.");return;}const changed=tab!==state.tab||!!state.view;stopTyping();if(changed){document.activeElement?.blur?.();hap("tick");}cancelVoice();hideSheet();if(tab!=="camera")stopCamera();if(state.attachment||preparingShot)clearAttachment();state.quickTarget=null;state.view="";state.tab=tab;render();if(changed){const sc=document.scrollingElement;if(sc)sc.scrollTop=0;}}
+function stopSession(){state.isOwner=false;state.ownerId=null;state.isMod=false;state.mods=new Set();modsAt=0;window.__relayOwner=false;applyPrefs();clearInterval(chatPoll);homeJob=null;chatLoadJob=null;chatLoadCid=null;chatRawSignature="";chatAuxAt=0;textDirectoryCache.clear();textDirectoryInflight.clear();chatSnapshots.clear();chatRawRequests.clear();preloadEpoch++;preloadOwner=null;preloadRequested=[];preloadRunning=false;pendingTextRows.clear();clearInterval(gemmaTimer);gemmaTimer=null;gemmaRows=[];gemmaRequest=null;gemmaRecent=false;gemmaSnapshot="";window.RelayNative?.clearGemmaResult?.();webPushRegistered=false;pushEndpoint="";textDevice=null;textDeviceJob=null;textDeviceUser=null;textPolicy=null;pendingTrust=null;legacyHistory=false;replyDraft=null;messageReactions=[];pinnedMessage=null;sharedWall=null;wallSeq++;stopTyping();clearInterval(typingInterval);noticeIds.clear();noticeReady=false;typingNoticeSeen.clear();typingNoticeAt=0;state.myPhotos=null;state.person=null;cancelVoice();clearInterval(state.poll);stopCamera();clearAttachment();state.me=null;state.chat=null;state.profiles.clear();state.friendships=[];state.blocks=[];state.conversations=[];state.members=[];state.posts=[];state.reactions=[];state.calls=[];state.callMembers=[];state.opens=[];state.views=[];state.latest.clear();state.unread.clear();state.unopened.clear();state.sparks.clear();state.messages=[];state.lastHomeKey="";state.view="";state.tab=launchTab();state.authStage="welcome";hideSheet();if(callsController.active)void callsController.leave(false);}
 function startupShell(error=""){app.innerHTML='<div class="screen home"><header class="topbar"><h1>Chats</h1></header><div class="content">'+(error?'<div class="empty"><b>Could not load chats</b><p>'+esc(error)+'</p><button class="btn" data-action="retry-startup">Retry</button><button class="text-action" data-action="startup-signout">Sign out</button></div>':'<div class="startup-loading" role="status"><span class="camera-spinner"></span><span>Loading chats…</span></div>')+'</div></div>';}
 async function boot(){if(oauthBoot())return;if(api.restore()||api.session){bootLoading=true;startupShell();try{await afterSignIn();if(!state.me)return;return;}catch(e){bootLoading=false;if(state.me){poll();toast(e.message);return;}if(!api.session||/not a registered Relay account/i.test(e.message)){api.clear();authScreen();return;}startupShell(e.message);return;}}authScreen();}
-function back(){stopTyping();cancelVoice();if(viewer){closeViewer();syncNativeBack();return true;}if(state.modal){hideSheet();return true;}if(state.view==="settings"&&state.settingsPage){state.settingsPage="";render();window.scrollTo(0,0);return true;}if(state.view==="call"){if(confirm("Leave this call?"))void callsController.leave();return true;}if(state.view==="avatar"){state.view=state.avatarReturn||"";state.avatarReturn=null;render();return true;}if(state.view==="update"){hap("tick");return true;}if(state.view==="person"){state.view=state.personReturn?.view||"";state.chat=state.personReturn?.chat||state.chat;state.personReturn=null;state.person=null;render();return true;}if(state.view==="share"){clearAttachment();state.view="";state.tab="camera";render();return true;}if(!state.me&&state.authStage==="form"){state.authStage="welcome";authScreen();return true;}if(state.view){state.view="";state.chat=null;render();return true;}if(state.tab!=="chats"){selectTab("chats");return true;}return false;}
+function back(){stopTyping();cancelVoice();if(viewer){closeViewer();syncNativeBack();return true;}if(state.modal){hideSheet();return true;}if(state.view==="settings"&&state.settingsPage){state.settingsPage="";render();window.scrollTo(0,0);return true;}if(state.view==="call"){minimizeCall();return true;}if(state.view==="avatar"){state.view=state.avatarReturn||"";state.avatarReturn=null;render();return true;}if(state.view==="update"){hap("tick");return true;}if(state.view==="person"){state.view=state.personReturn?.view||"";state.chat=state.personReturn?.chat||state.chat;state.personReturn=null;state.person=null;render();return true;}if(state.view==="share"){clearAttachment();state.view="";state.tab="camera";render();return true;}if(!state.me&&state.authStage==="form"){state.authStage="welcome";authScreen();return true;}if(state.view){state.view="";state.chat=null;render();return true;}if(state.tab!=="chats"){selectTab("chats");return true;}return false;}
 window.RelayBack=back;
 async function handleNativeChat(){
  try{if(!uid())return;const cid=window.RelayNative?.takePendingChat?.();if(!cid||!C.validUUID(cid))return;await loadHome();await openChat(cid);}catch(e){err(e);}
@@ -1204,14 +1359,14 @@ let lastTap={x:innerWidth/2,y:innerHeight/2};document.addEventListener("pointerd
 let viewer=null;
 function closeViewer(){if(!viewer)return;const v=viewer;viewer=null;syncNativeBack();clearTimeout(v.timer);v.el.querySelector("video")?.pause();const done=()=>{v.el.remove();v.onClose?.();};if(reduceMotion())done();else v.el.animate([{opacity:1},{opacity:0}],{duration:140,easing:"ease-in"}).onfinish=done;}
 const SAVED_TAG="⚡ Saved from a Flick";
-async function showViewer({path,kind,body,who,sub,ring,onOpen,onClose,reply,save}){
+async function showViewer({path,kind,body,who,sub,ring,onOpen,onClose,reply,save,persistent=false}){
  closeViewer();const el=document.createElement("div");el.className="viewer";el.innerHTML='<div class="viewer-media"><div class="media-placeholder">Loading…</div></div>'+(body?'<div class="viewer-caption">'+esc(body)+'</div>':"")+'<div class="viewer-top"><span class="vring"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24" class="vr-bg"/><circle cx="26" cy="26" r="24" class="vr-fg"/></svg>'+avatar(who,"s")+'</span><span class="grow"><b>'+esc(display(who))+'</b><small>'+sub+'</small></span>'+(save?'<button class="v-save" data-viewer="save" aria-label="Save in chat">'+icon("pin",true)+'<span>Save in chat</span></button>':"")+'<button class="iconbtn glassbtn" data-viewer="close" aria-label="Close">'+icon("x")+'</button></div>'+(reply?'<div class="viewer-react">'+["😂","😍","😮","😢","❤️"].map(e=>'<button data-viewer="react" data-emoji="'+e+'">'+e+'</button>').join("")+'</div><form class="viewer-reply"><input maxlength="1000" placeholder="Reply to '+esc(display(who))+'…"><button class="iconbtn primary round" data-viewer="flick" type="button" aria-label="Flick back">'+icon("camera")+'</button></form>':"")+'';
  document.body.appendChild(el);viewer={el,onClose};syncNativeBack();
  if(!reduceMotion())el.animate([{opacity:0,transform:"scale(.98)"},{opacity:1,transform:"none"}],{duration:160,easing:"ease-out"});
  const me=viewer;
- el.addEventListener("click",async e=>{const t=e.target.closest("[data-viewer]");if(!t){if(!e.target.closest("form"))closeViewer();return;}const a=t.dataset.viewer;if(a==="close")closeViewer();else if(a==="react"){hap("tick");t.animate([{transform:"scale(1)"},{transform:"scale(1.25)"},{transform:"scale(1)"}],{duration:220});try{await reply?.(t.dataset.emoji);toast("Sent "+t.dataset.emoji);}catch(x){err(x);}}else if(a==="flick"){closeViewer();reply?.flick?.();}else if(a==="save"){if(!me.url||t.disabled)return;t.disabled=true;t.classList.add("busy");hap("tick");try{await save(me.url);t.classList.remove("busy");t.classList.add("done");t.querySelector("span").textContent="Saved";hap("confirm");}catch(x){t.disabled=false;t.classList.remove("busy");err(x);}}});
+ el.addEventListener("click",async e=>{const t=e.target.closest("[data-viewer]");if(!t){if(persistent&&e.target.closest("video")){const v=e.target.closest("video");if(v.paused)v.play().catch(()=>{});else v.pause();return;}if(!e.target.closest("form"))closeViewer();return;}const a=t.dataset.viewer;if(a==="close")closeViewer();else if(a==="react"){hap("tick");t.animate([{transform:"scale(1)"},{transform:"scale(1.25)"},{transform:"scale(1)"}],{duration:220});try{await reply?.(t.dataset.emoji);toast("Sent "+t.dataset.emoji);}catch(x){err(x);}}else if(a==="flick"){closeViewer();reply?.flick?.();}else if(a==="save"){if(!me.url||t.disabled)return;t.disabled=true;t.classList.add("busy");hap("tick");try{await save(me.url);t.classList.remove("busy");t.classList.add("done");t.querySelector("span").textContent="Saved";hap("confirm");}catch(x){t.disabled=false;t.classList.remove("busy");err(x);}}});
  el.querySelector(".viewer-reply")?.addEventListener("submit",async e=>{e.preventDefault();const i=e.target.querySelector("input"),v=i.value.trim();if(!v)return;i.value="";try{await reply(v);toast("Sent");closeViewer();}catch(x){err(x);}});
- const startRing=ms=>{const fg=el.querySelector(".vr-fg");if(fg&&!reduceMotion())fg.animate([{strokeDashoffset:0},{strokeDashoffset:151}],{duration:ms,easing:"linear",fill:"forwards"});me.timer=setTimeout(()=>{if(viewer===me&&!el.querySelector(".viewer-reply input:focus"))closeViewer();},ms);};
+ const startRing=ms=>{if(persistent)return;const fg=el.querySelector(".vr-fg");if(fg&&!reduceMotion())fg.animate([{strokeDashoffset:0},{strokeDashoffset:151}],{duration:ms,easing:"linear",fill:"forwards"});me.timer=setTimeout(()=>{if(viewer===me&&!el.querySelector(".viewer-reply input:focus"))closeViewer();},ms);};
  try{const url=path?await api.mediaUrl(path):null;if(viewer!==me)return;const box=el.querySelector(".viewer-media");
   me.url=url;
   if(!url){box.innerHTML='<div class="viewer-textcard">'+esc(body||"")+'</div>';el.querySelector(".viewer-caption")?.remove();startRing(ring||6000);}
@@ -1244,7 +1399,7 @@ async function viewMoment(id){const p=state.posts.find(x=>x.id===id);if(!p)throw
 async function handleNativeCall(){
  let p;try{p=JSON.parse(window.RelayNative?.takePendingCall?.()||"null");}catch{p=null;}
  if(!p?.id||!uid())return;
- if(callsController.active){if(callsController.active.id===p.id){state.view="call";render();}return;}
+ if(callsController.active){if(callsController.active.id===p.id){expandCall();}return;}
  await loadHome(true);
  const c=state.calls.find(x=>x.id===p.id);
  if(!c){toast("That call has ended.");render();return;}
@@ -1289,6 +1444,10 @@ document.addEventListener("submit",e=>{
 });
 document.addEventListener("click",e=>{
  const b=e.target.closest("[data-action]");if(!b)return;const a=b.dataset.action,id=b.dataset.id;
+ if(a==="call-focus"){if(Date.now()>=callSuppressClick)focusCallTile(id);return;}
+ if(a==="call-minimize"){minimizeCall();return;}if(a==="call-expand"){expandCall();return;}
+ if(a==="call-filters"){callFilterSheet();return;}if(a==="call-set-filter"){busy(b,async()=>{await callsController.setFilter(id);hideSheet();updateCallControls();});return;}
+ if(callsController.active&&["quick-camera","flick-friend","start-voice","start-video","person-call","join-call"].includes(a)){if(["start-voice","start-video","person-call","join-call"].includes(a)){expandCall();}else toast("Camera is in use by the active call.");return;}
  if(["open-chat","open-flick","view-moment","quick-camera","new-chat","filter","moment-filter","start-voice","start-video","join-call","toggle-ringer","friend-profile","chat-search"].includes(a))hap(a==="open-flick"||a==="view-moment"?"tap":"tick");
  if(a==="send-share"||a==="accept-friend"||a==="request-friend")hap("confirm");if(a==="leave-call"||a==="decline-call")hap("long");
  if(a==="retry-startup"){void boot();return;}if(a==="startup-signout"){api.clear();stopSession();authScreen();return;}if(a==="retry-message"){const m=pendingTextRows.get(id);if(m?.localStatus==="failed")void deliverQueuedText(m);return;}
@@ -1300,9 +1459,9 @@ document.addEventListener("click",e=>{
  if(a==="gemma-clear"){gemmaRows=[];gemmaRequest=null;window.RelayNative?.clearGemmaResult?.();hideSheet();render();return;}
  if(a==="gemma-remove"){if(!confirm("Remove the local 555 MB Gemma model?"))return;if(!window.RelayNative?.removeGemma?.()){toast("Wait for Gemma to finish first.");return;}gemmaRows=[];gemmaRequest=null;hideSheet();syncGemma();return;}
  if(a==="tab"){selectTab(id);return;}if(a==="tab-friends"){selectTab("friends");return;}if(a==="focus-friend"){document.querySelector("#friend-search input")?.focus();return;}
- if(a==="call-enable-audio"){resumeCallAudio();return;}if(a==="call-menu"){sheet("Call options",'<button class="settings-row" data-action="call-reconnect">'+icon("flip")+' Reconnect media</button><button class="settings-row" data-action="call-enable-audio">'+icon("speaker")+' Enable audio</button>',"call-menu");return;}if(a==="close-modal"){if(state.modal==="new-post")clearAttachment();hideSheet();return;}if(a==="back"){back();return;}if(a==="auth-mode"){state.authMode=state.authMode==="login"?"register":"login";authScreen();return;}if(a==="auth-go"){hap("tick");state.authMode=id;state.authStage="form";authScreen();return;}if(a==="auth-back"){state.authStage="welcome";authScreen();return;}
+ if(a==="call-enable-audio"){resumeCallAudio();hideSheet();return;}if(a==="call-menu"){sheet("Call options",'<button class="settings-row" data-action="call-minimize">↙ Minimize call</button><button class="settings-row" data-action="call-reconnect">'+icon("flip")+' Reconnect media</button><button class="settings-row" data-action="call-enable-audio">'+icon("speaker")+' Enable audio</button>',"call-menu");return;}if(a==="close-modal"){if(state.modal==="new-post")clearAttachment();hideSheet();return;}if(a==="back"){back();return;}if(a==="auth-mode"){state.authMode=state.authMode==="login"?"register":"login";authScreen();return;}if(a==="auth-go"){hap("tick");state.authMode=id;state.authStage="form";authScreen();return;}if(a==="auth-back"){state.authStage="welcome";authScreen();return;}
  if(a==="pin-group"){const c=allowedChats().find(x=>x.id===id&&x.kind==="group");if(c){toggleGroupPin(c);hideSheet();toast(pinnedGroup()===c.id?"Group pinned":"Group unpinned");}return;}
- if(a==="person-call"){busy(b,async()=>{await openChat(id);await callsController.start(id,"voice");});return;}if(a==="view-saved"){const m=(state.person?.saved||[]).find(x=>x.id===id);if(m)showViewer({path:m.media_path,kind:m.kind,who:profile(m.sender_id),sub:esc(time(m.created_at))+" · Saved in chat",ring:60000});return;}if(a==="mod-tab"){state.modTab=id;render();return;}
+ if(a==="person-call"){busy(b,async()=>{await openChat(id);await callsController.start(id,"voice");});return;}if(a==="view-chat-video"){const m=state.messages.find(x=>x.id===id&&x.kind==="video"&&!x.flick);if(m&&m.conversation_id===state.chat?.id)void showViewer({path:m.media_path,kind:"video",who:profile(m.sender_id),sub:esc(time(m.created_at))+" · Video",persistent:true});return;}if(a==="view-saved"){const m=(state.person?.saved||[]).find(x=>x.id===id);if(m)showViewer({path:m.media_path,kind:m.kind,who:profile(m.sender_id),sub:esc(time(m.created_at))+" · Saved in chat",ring:60000});return;}if(a==="mod-tab"){state.modTab=id;render();return;}
  if(a==="mod-toggle-role"){if(!state.isOwner)return;const [target,change]=String(id).split("|");const on=change==="on",u=(state.modData?.found||[]).find(x=>x.id===target)||profile(target);if(!C.validUUID(target)||target===uid())return;if(!confirm(on?"Make @"+(u?.username||"this user")+" a moderator? They can review reports, remove reported content, and ban accounts. Only you can appoint moderators.":"Remove this moderator’s permissions?"))return;busy(b,async()=>{await api.rpc("mod_set_moderator",{p_user:target,p_on:on});if(on)state.mods.add(target);else state.mods.delete(target);if(u)u.moderator=on;if(state.modal)hideSheet();modsAt=0;toast(on?"Moderator added":"Moderator removed");render();});return;}
  if(a==="mod-ban"){const u=profile(id)||(state.modData?.found||[]).find(x=>x.id===id)||{id};sheet("Ban "+(u.username?"@"+u.username:"this user"),'<form id="mod-ban-form"><input type="hidden" name="uid" value="'+esc(id)+'"><div class="error" role="alert"></div><p class="muted" style="margin-top:0">They’re signed out everywhere, can’t log back in, and are removed from group chats. You can unban them later from Mod tools.</p><label class="field"><input name="reason" maxlength="500" placeholder="Reason (only mods see this)"></label><button class="btn big danger" type="submit">Ban</button></form>',"mod-ban");return;}
  if(a==="mod-unban"){busy(b,async()=>{await api.rpc("mod_unban",{p_user:id});toast("Unbanned");state.modData=null;await loadModData();});return;}
@@ -1371,7 +1530,7 @@ if(a==="update-browser"){try{window.RelayNative.openReleasePage();}catch{}return
    case "mute-call":callsController.toggleMute();updateCallControls();updateCallTile(uid(),state.localCallStream,"local");break;
    case "video-call-toggle":await callsController.toggleVideo();updateCallControls();break;
    case "call-flip":await callsController.flipCamera();updateCallControls();break;
-   case "call-reconnect":callNotice="";callsController.reconnect();updateCallStatus();break;
+   case "call-reconnect":hideSheet();callNotice="";callsController.reconnect();updateCallStatus();break;
    case "leave-call":await callsController.leave();break;
    case "toggle-ringer":{const on=!window.RelayNative.ringerEnabled();window.RelayNative.setRinger(on);toast(on?"Relay will ring even when closed.":"Background ringing is off.");render();break;}
    case "speaker-call":callsController.setSpeaker(!callsController.speaker);updateCallControls();resumeCallAudio();break;
