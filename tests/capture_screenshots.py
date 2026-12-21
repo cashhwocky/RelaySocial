@@ -98,6 +98,10 @@ def intercept(route):
     elif p.endswith('/chat_backgrounds'):
         cid=q.get('conversation_id',['eq.'])[0][3:]
         value=[walls[cid]] if cid in walls else []
+    elif p=='/rest/v1/rpc/relay_moderators': value=[uid(1)]
+    elif p=='/rest/v1/rpc/relay_is_moderator': value=True
+    elif p=='/rest/v1/rpc/mod_reports': value=[dict(id=uid(900),created_at=time(30),reason='Sending spam links in chats',target_kind='message',target_id=uid(901),reporter=uid(2),reporter_username='maya',target_user=uid(6),target_username='spambot99',target_banned=False)]
+    elif p=='/rest/v1/rpc/mod_bans': value=[]
     elif p.startswith('/rest/v1/rpc/'): value=None
     elif p.endswith('/messages'):
         if req.method=='POST':
@@ -280,6 +284,12 @@ with sync_playwright() as p:
     page.evaluate("window.scrollTo(0,0)")
     page.wait_for_timeout(400)
     page.screenshot(path=str(OUT/'14-relay-plus.png'))
+    page.locator('.s-row[data-action=settings-page][data-id=mod]').click()
+    page.wait_for_selector('.mod-report')
+    page.wait_for_timeout(300)
+    page.screenshot(path=str(OUT/'19-mod-tools.png'))
+    page.locator('[data-action=back]').first.click()
+    page.wait_for_selector('.s-profile')
     page.locator('.s-row[data-action=settings-page][data-id=look]').click()
     page.wait_for_selector('.look-preview')
     page.wait_for_timeout(400)
