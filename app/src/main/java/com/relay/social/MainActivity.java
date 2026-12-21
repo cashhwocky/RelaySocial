@@ -242,6 +242,16 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public String takePendingCall(){String p=pendingCall;pendingCall="";return p;}
         @JavascriptInterface public void dismissRinging(String id){RingService.send(MainActivity.this,RingService.ACTION_DISMISS,id);}
         @JavascriptInterface public String takePendingChat(){String p=pendingChat;pendingChat="";return p;}
+        @JavascriptInterface public boolean typingNotificationsEnabled(){return RingService.typingEnabled(MainActivity.this);}
+        @JavascriptInterface public void setTypingNotifications(boolean on){
+            SessionStore.settings(MainActivity.this).edit().putBoolean("typing_notifications",on).apply();
+            runOnUiThread(()->{
+                if(on&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTIFY_PERMISSION);
+                if(RingService.enabled(MainActivity.this))RingService.ensure(MainActivity.this);
+                else RingService.send(MainActivity.this,RingService.ACTION_STOP,null);
+            });
+        }
         @JavascriptInterface public boolean chatNotificationsEnabled(){return RingService.chatEnabled(MainActivity.this);}
         @JavascriptInterface public void setChatNotifications(boolean on){
             SessionStore.settings(MainActivity.this).edit().putBoolean("chat_notifications",on).apply();

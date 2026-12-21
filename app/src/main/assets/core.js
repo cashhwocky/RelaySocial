@@ -6,8 +6,8 @@ const validName=v=>/^[a-z0-9_]{3,24}$/.test(v);
 const validUUID=v=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const emailFor=v=>v.toLowerCase().trim()+"@relay-social.invalid";
 const color=(v,d)=>/^#[0-9a-f]{6}$/i.test(v||"")?v:d;
-const AV_OPTIONS={faceShape:["round","oval","square","heart"],hairStyle:["wave","crop","bun","curls","side","buzz","long","afro","braids","spiky","ponytail","bald"],eyes:["normal","happy","wink","sleepy","lashes","wide"],brows:["soft","bold","raised","none"],mouth:["smile","grin","open","smirk","neutral","tongue"],facialHair:["none","stubble","mustache","beard","goatee"],glasses:["none","round","square","sunnies","star"],hat:["none","cap","beanie","bucket","headband","crown"],earrings:["none","studs","hoops"],outfit:["tee","hoodie","jacket","jersey","turtleneck"],accessory:["none","glasses","round","cap"],expression:["smile","neutral","happy"]};
-const avatarDefaults={skin:"#c68e6a",hair:"#332424",hairStyle:"wave",shirt:"#a68df2",background:"#594674",accessory:"none",expression:"smile",faceShape:"round",eyes:"normal",eyeColor:"#2b222b",brows:"soft",mouth:"smile",facialHair:"none",glasses:"none",hat:"none",hatColor:"#ff6a3d",earrings:"none",outfit:"tee",freckles:false,blush:false};
+const AV_OPTIONS={faceShape:["round","oval","square","heart"],hairStyle:["wave","crop","bun","curls","side","buzz","long","afro","braids","spiky","ponytail","bald"],eyes:["normal","happy","wink","sleepy","lashes","wide"],brows:["soft","bold","raised","none"],mouth:["smile","grin","open","smirk","neutral","tongue"],facialHair:["none","stubble","mustache","beard","goatee"],glasses:["none","round","square","sunnies","star"],hat:["none","cap","beanie","bucket","headband","crown"],earrings:["none","studs","hoops"],outfit:["tee","hoodie","jacket","jersey","turtleneck"],pet:["none","cat","dog","bunny","frog","dino","axolotl","chick","panda"],accessory:["none","glasses","round","cap"],expression:["smile","neutral","happy"]};
+const avatarDefaults={skin:"#c68e6a",hair:"#332424",hairStyle:"wave",shirt:"#a68df2",background:"#594674",accessory:"none",expression:"smile",faceShape:"round",eyes:"normal",eyeColor:"#2b222b",brows:"soft",mouth:"smile",facialHair:"none",glasses:"none",hat:"none",hatColor:"#ff6a3d",earrings:"none",outfit:"tee",freckles:false,blush:false,pet:"none",petColor:"#ffb547"};
 const normalizeAvatar=(v={})=>{
  if(!v||typeof v!=="object")v={};
  const pick=(k)=>AV_OPTIONS[k].includes(v[k])?v[k]:avatarDefaults[k];
@@ -17,7 +17,7 @@ const normalizeAvatar=(v={})=>{
   hairStyle:pick("hairStyle"),accessory:pick("accessory"),expression:pick("expression"),faceShape:pick("faceShape"),eyes:pick("eyes"),brows:pick("brows"),
   mouth:AV_OPTIONS.mouth.includes(v.mouth)?v.mouth:(legacyMouth||"smile"),facialHair:pick("facialHair"),
   glasses:AV_OPTIONS.glasses.includes(v.glasses)?v.glasses:(legacyGlasses||"none"),hat:AV_OPTIONS.hat.includes(v.hat)?v.hat:(v.accessory==="cap"?"cap":"none"),
-  earrings:pick("earrings"),outfit:pick("outfit"),freckles:v.freckles===true,blush:v.blush===true};
+  earrings:pick("earrings"),outfit:pick("outfit"),pet:pick("pet"),petColor:color(v.petColor,avatarDefaults.petColor),freckles:v.freckles===true,blush:v.blush===true};
 };
 const MIME_EXT={"image/jpeg":"jpg","image/png":"png","image/webp":"webp","video/mp4":"mp4","video/webm":"webm","audio/webm":"webm","audio/mp4":"m4a","audio/mpeg":"mp3","audio/ogg":"ogg","audio/wav":"wav"};
 const cleanMime=type=>String(type||"").split(";")[0].toLowerCase();

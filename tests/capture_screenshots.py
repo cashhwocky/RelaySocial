@@ -29,7 +29,9 @@ OUT.mkdir(exist_ok=True)
 def time(minutes): return (datetime.now(timezone.utc)-timedelta(minutes=minutes)).isoformat()
 def uid(n): return f'00000000-0000-4000-8000-{n:012d}'
 def person(n,name,username,skin,hair,shirt,bg,style,accessory='none'):
-    return dict(id=uid(n),display_name=name,username=username,avatar=dict(skin=skin,hair=hair,shirt=shirt,background=bg,hairStyle=style,accessory=accessory,expression='smile'))
+    pets={1:('cat','#ffb547'),2:('bunny','#e9e4dc'),6:('dino','#5ee0a8')}
+    pet,pc=pets.get(n,('none','#ffb547'))
+    return dict(id=uid(n),display_name=name,username=username,avatar=dict(skin=skin,hair=hair,shirt=shirt,background=bg,hairStyle=style,accessory=accessory,expression='smile',pet=pet,petColor=pc))
 people=[
     person(1,'Jamie','jamie','#c68e6a','#332424','#a68df2','#594674','wave'),
     person(2,'Maya','maya','#a66847','#17151a','#ef9bbc','#875069','bun'),
@@ -82,6 +84,9 @@ def intercept(route):
         rows=messages
         if q.get('conversation_id',[''])[0].startswith('eq.'): rows=[m for m in rows if m['conversation_id']==q['conversation_id'][0][3:]]
         value=sorted(rows,key=lambda m:m['created_at'],reverse=True)
+    elif p.endswith('/chat_typing'):
+        value=[dict(conversation_id=chats[3]['id'],user_id=uid(5))]
+        if q.get('conversation_id',[''])[0].startswith('eq.') and q['conversation_id'][0][3:]!=chats[3]['id']: value=[]
     else:
         value=data.get(p.rsplit('/',1)[-1],[])
         if p.endswith('/profiles') and 'id' in q: value=[x for x in value if x['id']==q['id'][0][3:]]
@@ -91,6 +96,7 @@ with sync_playwright() as p:
     page=browser.new_page(viewport={'width':393,'height':846},device_scale_factor=2,is_mobile=True,has_touch=True)
     page.route('**/*',intercept)
     page.add_init_script(FAKE_CAMERA)
+    page.add_init_script("try{if(!sessionStorage.getItem('seeded')){sessionStorage.setItem('seeded','1');localStorage.setItem('relay-prefs',JSON.stringify({chatBg:'ember'}));localStorage.setItem('relay-chat-"+chats[0]['id']+"',JSON.stringify({emoji:'💛',bg:'dusk'}));localStorage.setItem('relay-chat-"+chats[1]['id']+"',JSON.stringify({emoji:'😎',pinned:1}));}}catch(e){}")
     page.on('pageerror',lambda exc:print('PAGE ERROR:',exc))
     page.goto('https://relay-screenshot.test/index.html')
     page.wait_for_selector('.auth2')
@@ -107,10 +113,16 @@ with sync_playwright() as p:
     page.wait_for_selector('.screen.home')
     page.wait_for_timeout(800)
     page.screenshot(path=str(OUT/'02-chats.png'))
-    page.locator('.hot').first.click()
+    page.locator('.hot2.flick').first.click()
     page.wait_for_selector('#message-list .flick-tile')
     page.wait_for_timeout(700)
     page.screenshot(path=str(OUT/'03-chat.png'))
+    page.locator('[data-action=chat-style]').first.click()
+    page.wait_for_selector('.walls')
+    page.wait_for_timeout(500)
+    page.screenshot(path=str(OUT/'13-chat-style.png'))
+    page.locator('[data-action=close-modal]').first.click()
+    page.wait_for_timeout(300)
     page.locator('.flick-tile.fresh').click()
     page.wait_for_selector('.viewer img')
     page.wait_for_timeout(1500)
@@ -143,6 +155,9 @@ with sync_playwright() as p:
     page.locator('[data-action=avatar-section][data-id=hairStyle]').click()
     page.wait_for_timeout(500)
     page.screenshot(path=str(OUT/'09-avatar.png'))
+    page.locator('[data-action=avatar-section][data-id=pet]').click()
+    page.wait_for_timeout(500)
+    page.screenshot(path=str(OUT/'16-pets.png'))
     page.get_by_role('button',name='Back',exact=True).click()
     page.locator('.tab[data-id=friends]').click()
     page.wait_for_selector('#people-q')
@@ -158,6 +173,28 @@ with sync_playwright() as p:
     page.wait_for_selector('.update-screen')
     page.wait_for_timeout(500)
     page.screenshot(path=str(OUT/'12-update.png'))
+    page.locator('.update-screen [data-action=back]').first.click()
+    page.wait_for_timeout(400)
+    for _ in range(3):
+        if page.locator('.tabbar [data-id=chats]').count(): break
+        page.locator('[data-action=back]').first.click();page.wait_for_timeout(400)
+    page.locator('.tabbar [data-id=chats]').click()
+    page.wait_for_selector('.screen.home')
+    page.wait_for_timeout(3500)
+    page.screenshot(path=str(OUT/'02-chats.png'))
+    box=page.locator('.tabbar [data-id=moments]').bounding_box()
+    page.mouse.move(box['x']+box['width']/2,box['y']+box['height']/2);page.mouse.down();page.wait_for_timeout(700);page.mouse.up()
+    page.wait_for_selector('.launch-grid')
+    page.wait_for_timeout(400)
+    page.screenshot(path=str(OUT/'15-launch.png'))
+    page.locator('[data-action=close-modal]').first.click()
+    page.locator('.tab[data-id=profile]').click()
+    page.wait_for_selector('.hero')
+    page.locator('[data-action=settings]').first.click()
+    page.wait_for_selector('.plus-card')
+    page.evaluate("document.querySelector('.plus-card').scrollIntoView({block:'start'});window.scrollBy(0,-20)")
+    page.wait_for_timeout(400)
+    page.screenshot(path=str(OUT/'14-relay-plus.png'))
     browser.close()
 print('Captured screenshots:', ', '.join(x.name for x in sorted(OUT.glob('*.png'))))
 

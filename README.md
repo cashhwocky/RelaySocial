@@ -19,10 +19,15 @@ These screenshots are rendered by the actual Android app's packaged HTML/CSS/JS 
 | ![Sign in](screenshots/01-login.png) | ![Chats](screenshots/02-chats.png) | ![Chat](screenshots/03-chat.png) | ![Flick](screenshots/04-flick-viewer.png) |
 | **Camera** | **Send a Flick** | **Moments** | **You** |
 | ![Camera](screenshots/05-camera.png) | ![Send](screenshots/06-send-flick.png) | ![Moments](screenshots/07-moments.png) | ![You](screenshots/08-you.png) |
-| **Avatar studio** | **People search** | **Public profile** | |
-| ![Avatar](screenshots/09-avatar.png) | ![Search](screenshots/10-search.png) | ![Profile](screenshots/11-profile.png) | |
+| **Avatar studio** | **People search** | **Public profile** | **In-app update** |
+| ![Avatar](screenshots/09-avatar.png) | ![Search](screenshots/10-search.png) | ![Profile](screenshots/11-profile.png) | ![Update](screenshots/12-update.png) |
+| **Chat backgrounds** | **Relay+ (free)** | **Hold to pick launch screen** | **Pet buddies** |
+| ![Chat style](screenshots/13-chat-style.png) | ![Relay+](screenshots/14-relay-plus.png) | ![Launch](screenshots/15-launch.png) | ![Pets](screenshots/16-pets.png) |
 
 ## Features implemented
+
+- **Relay+ — free for everyone:** pet buddies next to your avatar (cat, pup, bunny, frog, dino, axolotl, chick, panda), per-chat backgrounds (12 presets or your own photo), friend emojis, private nicknames, pinned chats, accent colors, AMOLED/graphite modes, bubble styles, text size, typing in the chat list, typing notifications, Moment viewer list, and more toggles in Settings.
+- Opens on Chats by default — **hold any dock icon** to choose which screen Relay opens on.
 
 - Opens on Chats, edge-to-edge with haptics. Camera: tap for photo, hold for video. Send **Flicks** (view-once photos/videos) to friends and/or your 24h **Moment**.
 - **Sparks** ⚡: days in a row you and a friend both send Flicks. Moment view counts.

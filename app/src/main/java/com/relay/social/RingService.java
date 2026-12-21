@@ -40,6 +40,10 @@ public final class RingService extends Service {
     static final String CHANNEL_IDLE = "relay_call_listener", CHANNEL_RING = "relay_incoming_calls_v1";
     static final String CHANNEL_CHAT = "relay_chats_v1";
     static final int ID_CHAT = 7203;
+    static final String CHANNEL_TYPING = "relay_typing_v1";
+    static final int ID_TYPING = 7204;
+    private final Set<String> postedTyping = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.Map<String, String> nameCache = new java.util.concurrent.ConcurrentHashMap<>();
     static final int ID_IDLE = 7201, ID_RING = 7202;
     static final String ACTION_DECLINE = "com.relay.social.RING_DECLINE", ACTION_DISMISS = "com.relay.social.RING_DISMISS", ACTION_STOP = "com.relay.social.RING_STOP";
     private static final long FAST = 4000, SLOW = 20000, RING_FOR = 45000;
@@ -54,7 +58,8 @@ public final class RingService extends Service {
 
     static boolean ringerEnabled(Context c) { return SessionStore.settings(c).getBoolean("ring_in_background", true); }
     static boolean chatEnabled(Context c) { return SessionStore.settings(c).getBoolean("chat_notifications", true); }
-    static boolean enabled(Context c) { return ringerEnabled(c) || chatEnabled(c); }
+    static boolean typingEnabled(Context c) { return SessionStore.settings(c).getBoolean("typing_notifications", true); }
+    static boolean enabled(Context c) { return ringerEnabled(c) || chatEnabled(c) || typingEnabled(c); }
 
     static void ensure(Context c) {
         if (!enabled(c) || SessionStore.userId(c) == null) return;
@@ -80,7 +85,7 @@ public final class RingService extends Service {
         String action = intent == null ? null : intent.getAction();
         String id = intent == null ? null : intent.getStringExtra("id");
         goForeground();
-        if (ACTION_STOP.equals(action)) { clearChatNotices(); stopRinging(); stopSelf(); return START_NOT_STICKY; }
+        if (ACTION_STOP.equals(action)) { clearChatNotices(); clearTyping(); stopRinging(); stopSelf(); return START_NOT_STICKY; }
         if (ACTION_DISMISS.equals(action)) { if (id != null) handled.add(id); if (id == null || id.equals(ringingId)) stopRinging(); return START_STICKY; }
         if (ACTION_DECLINE.equals(action) && id != null) {
             handled.add(id);
@@ -128,6 +133,13 @@ public final class RingService extends Service {
         chat.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         chat.enableVibration(true);
         nm.createNotificationChannel(chat);
+        NotificationChannel typing = new NotificationChannel(CHANNEL_TYPING, "Friend is typing", NotificationManager.IMPORTANCE_DEFAULT);
+        typing.setDescription("A quick heads-up when a friend starts typing to you");
+        typing.setSound(null, null);
+        typing.enableVibration(true);
+        typing.setVibrationPattern(new long[]{0, 18});
+        typing.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+        nm.createNotificationChannel(typing);
     }
 
     private static String iso(long ms) {
@@ -146,6 +158,8 @@ public final class RingService extends Service {
             Updater.notifyIfNew(this);
             if (chatEnabled(this)) checkChats(me);
             else clearChatNotices();
+            if (typingEnabled(this)) checkTyping(me);
+            else clearTyping();
             if (!ringerEnabled(this)) { stopRinging(); return; }
             SessionStore.Response r = SessionStore.api(this, "GET", "/rest/v1/calls?select=id,conversation_id,creator,mode,created_at&ended_at=is.null&creator=neq." + q(me)
                     + "&created_at=gte." + q(iso(System.currentTimeMillis() - 60000)) + "&order=created_at.desc&limit=5", null);
@@ -175,6 +189,67 @@ public final class RingService extends Service {
         } finally {
             if (worker != null && thread.isAlive()) { worker.removeCallbacksAndMessages(null); worker.postDelayed(this::check, next); }
         }
+    }
+
+    private void clearTyping() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        for (String id : postedTyping) nm.cancel("relay-typing-" + id, ID_TYPING);
+        postedTyping.clear();
+    }
+
+    private String nameOf(String userId) {
+        String cached = nameCache.get(userId);
+        if (cached != null) return cached;
+        try {
+            SessionStore.Response r = SessionStore.api(this, "GET", "/rest/v1/profiles?select=display_name,username&id=eq." + q(userId), null);
+            if (r != null && r.code < 300) {
+                JSONArray a = new JSONArray(r.body);
+                if (a.length() > 0) {
+                    JSONObject p = a.getJSONObject(0);
+                    String n = p.optString("display_name", "");
+                    if (n.isEmpty() || "null".equals(n)) n = p.optString("username", "");
+                    if (!n.isEmpty() && !"null".equals(n)) { nameCache.put(userId, n); return n; }
+                }
+            }
+        } catch (Exception ignored) {}
+        return "A friend";
+    }
+
+    /** Typing presence lives ~7 seconds server-side; show a short-lived notice per chat while it's live. */
+    private void checkTyping(String me) {
+        try {
+            SessionStore.Response r = SessionStore.api(this, "GET", "/rest/v1/chat_typing?select=conversation_id,user_id&user_id=neq." + q(me) + "&limit=20", null);
+            if (r == null || r.code >= 300 || !me.equals(SessionStore.userId(this))) return;
+            JSONArray rows = new JSONArray(r.body);
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            Set<String> live = new HashSet<>();
+            for (int j = 0; j < rows.length(); j++) {
+                JSONObject row = rows.getJSONObject(j);
+                String cid = row.optString("conversation_id"), who = row.optString("user_id");
+                if (!cid.matches("[0-9a-fA-F-]{36}") || !who.matches("[0-9a-fA-F-]{36}")) continue;
+                live.add(cid);
+                if (MainActivity.isVisible || postedTyping.contains(cid)) continue;
+                Intent open = new Intent(this, MainActivity.class)
+                        .setAction("com.relay.social.OPEN_CHAT." + cid)
+                        .putExtra("relay_chat_id", cid)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                PendingIntent pi = PendingIntent.getActivity(this, ("t" + cid).hashCode(), open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                Notification publicNotice = new Notification.Builder(this, CHANNEL_TYPING)
+                        .setSmallIcon(R.drawable.ic_relay_monochrome).setContentTitle("Relay Social")
+                        .setContentText("Someone is typing…").setVisibility(Notification.VISIBILITY_PUBLIC).build();
+                Notification n = new Notification.Builder(this, CHANNEL_TYPING)
+                        .setSmallIcon(R.drawable.ic_relay_monochrome).setContentTitle(nameOf(who))
+                        .setContentText("is typing…").setContentIntent(pi).setAutoCancel(true)
+                        .setCategory(Notification.CATEGORY_STATUS).setOnlyAlertOnce(true)
+                        .setTimeoutAfter(12000).setVisibility(Notification.VISIBILITY_PRIVATE)
+                        .setPublicVersion(publicNotice).build();
+                nm.notify("relay-typing-" + cid, ID_TYPING, n);
+                postedTyping.add(cid);
+            }
+            for (String id : new HashSet<>(postedTyping)) if (!live.contains(id) || MainActivity.isVisible) {
+                nm.cancel("relay-typing-" + id, ID_TYPING); postedTyping.remove(id);
+            }
+        } catch (Exception ignored) {}
     }
 
     private void clearChatNotices() {
@@ -320,7 +395,7 @@ public final class RingService extends Service {
     }
 
     @Override public void onDestroy() {
-        clearChatNotices();
+        clearChatNotices(); clearTyping();
         stopRinging();
         if (thread != null) thread.quitSafely();
         worker = null;
