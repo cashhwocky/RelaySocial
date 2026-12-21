@@ -9,7 +9,7 @@ android {
         minSdk 26
         targetSdk 35
         versionCode relayBuild
-        versionName "0.6.0 (build ${relayBuild})"
+        versionName "0.7.0 (build ${relayBuild})"
     }
     signingConfigs {
         release {

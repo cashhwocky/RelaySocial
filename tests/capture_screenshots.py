@@ -279,9 +279,15 @@ with sync_playwright() as p:
     page.wait_for_selector('.hero')
     page.locator('[data-action=settings]').first.click()
     page.wait_for_selector('.plus-card')
-    page.evaluate("document.querySelector('.plus-card').scrollIntoView({block:'start'});window.scrollBy(0,-20)")
+    page.evaluate("window.scrollTo(0,0)")
     page.wait_for_timeout(400)
     page.screenshot(path=str(OUT/'14-relay-plus.png'))
+    page.locator('.srow[data-action=settings-page][data-id=look]').click()
+    page.wait_for_selector('.look-preview')
+    page.wait_for_timeout(400)
+    page.screenshot(path=str(OUT/'18-look-and-feel.png'))
+    page.locator('[data-action=back]').first.click()
+    page.wait_for_selector('.s-profile')
     # Exercise actual browser WebCrypto and IndexedDB after the normal interface captures.
     security_enabled=True
     page.reload()
