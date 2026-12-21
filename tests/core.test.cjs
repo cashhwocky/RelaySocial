@@ -31,3 +31,9 @@ test('portrait viewfinder crops an upright landscape stream without stretching',
  const portrait=C.coverCrop(720,1280,9,16);assert.deepEqual(portrait,{x:0,y:0,w:720,h:1280});
  assert.throws(()=>C.coverCrop(0,960,9,16),/unavailable/);
 });
+
+test('digital zoom crops the same centered area as the preview',()=>{
+ assert.deepEqual(C.coverCrop(1280,960,9,16,2),{x:505,y:240,w:270,h:480});
+ assert.deepEqual(C.coverCrop(720,1280,9,16,4),{x:270,y:480,w:180,h:320});
+ assert.deepEqual(C.coverCrop(720,1280,9,16,8),C.coverCrop(720,1280,9,16,4));
+});

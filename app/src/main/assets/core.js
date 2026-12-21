@@ -26,9 +26,9 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 // Messages are supplied oldest-first. A Flick has its own Opened/Delivered status.
 const latestReceiptMessageId=(messages,userId)=>{for(let i=messages.length-1;i>=0;i--){const m=messages[i];if(m.sender_id===userId&&!m.flick)return m.id;}return null;};
 // Center the camera crop to match the visible portrait view, without stretching or rotating an upright stream.
-function coverCrop(w,h,dw,dh){
+function coverCrop(w,h,dw,dh,zoom=1){
  if(![w,h,dw,dh].every(n=>Number.isFinite(n)&&n>0))throw new Error("Camera frame is unavailable.");
- const ratio=dw/dh,sw=Math.min(w,h*ratio),sh=Math.min(h,w/ratio);
+ const ratio=dw/dh,z=Number.isFinite(zoom)?Math.max(1,Math.min(4,zoom)):1,sw=Math.min(w,h*ratio)/z,sh=Math.min(h,w/ratio)/z;
  return {x:(w-sw)/2,y:(h-sh)/2,w:sw,h:sh};
 }
 class Api {

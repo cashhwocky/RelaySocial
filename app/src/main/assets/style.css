@@ -542,3 +542,13 @@ html:not(.reduce-motion) .chat-head2{animation:relay-appear .18s ease-out}
 
 /* Dock is a sibling of the current screen, so animated transforms cannot change its fixed containing block. */
 #app > .tabbar.dock{position:fixed;bottom:calc(14px + var(--sab));top:auto;left:50%;right:auto;z-index:10;transform:translateX(-50%)}
+
+/* Camera gestures are scoped to the actual viewfinder, not the shutter or dock. */
+.cam2 .camera-preview{touch-action:none;user-select:none;-webkit-user-select:none}
+.cam2 .camera-preview video{pointer-events:none;transform-origin:center}
+.camera-focus-ring{position:absolute;width:55px;height:55px;border:1.5px solid #ffd580;border-radius:12px;transform:translate(-50%,-50%);box-shadow:0 0 4px #000b;pointer-events:none;z-index:2}
+.camera-focus-ring[hidden]{display:none}
+.camera-zoom{display:flex;gap:1px;align-items:center;padding:3px;border-radius:99px;background:#121218c9;border:1px solid #ffffff26;backdrop-filter:blur(14px);pointer-events:auto}
+.camera-zoom button{color:#fff;background:transparent;font:inherit;font-size:16px;min-height:36px;min-width:39px;border-radius:99px;display:grid;place-items:center}
+.camera-zoom button:disabled{opacity:.35}
+.camera-zoom #zoom-value{font-size:13px;font-weight:800;min-width:48px;background:#ffffff19}

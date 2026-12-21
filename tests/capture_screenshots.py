@@ -21,7 +21,7 @@ FAKE_CAMERA='''(()=>{const c=document.createElement("canvas");c.width=1280;c.hei
 function draw(){const g=x.createLinearGradient(0,0,0,1280);g.addColorStop(0,"#ffcf7a");g.addColorStop(.45,"#ff7a4a");g.addColorStop(.75,"#7a2d5a");g.addColorStop(1,"#1a0a1c");x.fillStyle=g;x.fillRect(0,0,720,1280);
 x.fillStyle="#ffecbe";x.beginPath();x.arc(510+Math.sin(t/40)*4,340,80,0,7);x.fill();x.fillStyle="#3a1230";x.beginPath();x.moveTo(0,1280);x.lineTo(0,820);x.lineTo(160,700);x.lineTo(300,800);x.lineTo(470,640);x.lineTo(620,760);x.lineTo(720,720);x.lineTo(720,1280);x.fill();
 x.fillStyle="#1a081a";x.beginPath();x.moveTo(0,1280);x.lineTo(0,980);x.lineTo(200,900);x.lineTo(380,960);x.lineTo(560,880);x.lineTo(720,940);x.lineTo(720,1280);x.fill();t++;}draw();setInterval(draw,33);
-const stream=c.captureStream(30);navigator.mediaDevices.getUserMedia=async(o)=>{if(o&&o.video){await new Promise(r=>setTimeout(r,800));return c.captureStream(30);}return new MediaStream();};})();'''
+const stream=c.captureStream(30);navigator.mediaDevices.getUserMedia=async(o)=>{if(o&&o.video){await new Promise(r=>setTimeout(r,800));const media=c.captureStream(30),track=media.getVideoTracks()[0];let applied={};track.getCapabilities=()=>({focusMode:["single-shot","continuous"],pointsOfInterest:true});track.getSettings=()=>({focusMode:applied.focusMode?.exact,pointsOfInterest:applied.pointsOfInterest});track.applyConstraints=async constraints=>{applied=constraints;window.fixtureFocus=applied;};return media;}return new MediaStream();};})();'''
 ROOT=Path(__file__).resolve().parents[1]
 ASSETS=ROOT/'app/src/main/assets'
 OUT=ROOT/'screenshots'
@@ -182,6 +182,32 @@ with sync_playwright() as p:
     page.wait_for_selector('.camera-preview.ready',timeout=15000)
     expect(page.locator('#camera-video')).to_have_css('object-fit','cover')
     expect(page.locator('.shutter-big')).to_be_enabled()
+    # Double-tap on the live viewfinder switches cameras; zoom controls do not.
+    was_front=page.locator('#camera-video.mirror').count()>0
+    page.locator('.camera-preview').dblclick(position={'x':130,'y':240})
+    page.wait_for_selector('.camera-preview.ready',timeout=15000)
+    assert (page.locator('#camera-video.mirror').count()>0)!=was_front
+    page.locator('#zoom-in').click()
+    expect(page.locator('#zoom-value')).to_have_text('1.5×')
+    assert page.locator('#camera-video').evaluate('(v)=>Math.abs(new DOMMatrix(getComputedStyle(v).transform).a)')==1.5
+    page.locator('#zoom-in').click()
+    expect(page.locator('#zoom-value')).to_have_text('2×')
+    page.locator('.camera-preview').click(position={'x':130,'y':240})
+    page.wait_for_function("window.fixtureFocus?.pointsOfInterest?.length===1")
+    expect(page.locator('.camera-focus-ring')).to_be_visible()
+    assert page.evaluate('window.fixtureFocus.focusMode.exact')=='single-shot'
+    # A real two-contact gesture cannot be mistaken for a double-tap.
+    cdp=page.context.new_cdp_session(page)
+    def touch(kind,points):
+        cdp.send('Input.dispatchTouchEvent',{'type':kind,'touchPoints':[{'x':x,'y':y,'id':i} for i,(x,y) in enumerate(points)]})
+    touch('touchStart',[(145,325),(245,325)])
+    touch('touchMove',[(120,325),(270,325)])
+    touch('touchEnd',[])
+    expect(page.locator('#zoom-value')).to_have_text('3×')
+    assert (page.locator('#camera-video.mirror').count()>0)!=was_front
+    cdp.detach()
+    page.locator('#zoom-value').click()
+    expect(page.locator('#zoom-value')).to_have_text('1×')
     page.wait_for_timeout(600)
     page.screenshot(path=str(OUT/'05-camera.png'))
     page.locator('.shutter-big').click()

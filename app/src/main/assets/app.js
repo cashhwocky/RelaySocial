@@ -629,13 +629,86 @@ function avatarScreen(){
   glasses:styles("glasses","Glasses"),hat:styles("hat","Hats")+colors("hatColor","Hat colour"),outfit:styles("outfit","Outfit")+colors("shirt","Outfit colour"),background:colors("background","Backdrop"),pet:'<div class="lbl">Pet buddy · free</div><div class="av-grid">'+O.pet.map(v=>'<button class="av-opt pet-opt '+(d.pet===v?"on":"")+'" data-action="avatar-choice" data-key="pet" data-id="'+v+'">'+(v==="none"?'<span class="pet-none">'+icon("x")+'</span>':petSvg(v,d.petColor))+'<span>'+esc(PET_NAMES[v]||v)+'</span></button>').join("")+'</div>'+colors("petColor","Pet colour")}[sel]||"";
  return '<div class="screen full avatar-studio"><header class="topbar">'+btn("back","Back","back","gbtn")+'<h1 class="grow">Avatar</h1><button class="btn inline grad-btn" data-action="save-avatar">Save</button></header><div class="av-stage">'+avatar(d,"xl")+petBuddy({avatar:d},"l")+'<button class="chip shuffle" data-action="avatar-random">🎲 Shuffle</button></div><div class="studio-tabs2">'+cats.map(([k,l])=>'<button data-action="avatar-section" data-id="'+k+'" class="chip '+(sel===k?"on":"")+'">'+l+'</button>').join("")+'</div><div class="content">'+body+'</div></div>';
 }
-function cameraScreen(){const urgent=[...state.sparks.values()].find(x=>x.ends_soon),uc=urgent&&state.conversations.find(c=>c.id===urgent.conversation_id);const target=state.quickTarget&&state.conversations.find(c=>c.id===state.quickTarget);return '<div class="screen camera-screen cam2"><div class="camera-preview"><video id="camera-video" class="'+(state.facing==="user"?"mirror":"")+'" autoplay playsinline muted disablepictureinpicture poster="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=="></video><div id="camera-message" class="camera-msg" role="status"><span class="camera-spinner" aria-hidden="true"></span><span>Opening camera…</span></div></div><header class="cam-top">'+btn("tab","Close camera","x","gbtn","chats")+'<span class="grow"></span>'+(target?'<span class="to-pill">To: '+esc(titleFor(target))+'</span>':"")+'</header><div class="tool-rail">'+btn("flip-camera","Switch camera","flip","flat")+btn("camera-gallery","Gallery","image","flat")+'</div><div class="cam-bottom">'+(uc?'<div class="nudge">⚡ Your Spark with '+esc(titleFor(uc))+' ends today</div>':"")+'<button class="shutter-big" disabled aria-label="Tap for photo, hold for video"><span></span></button><div class="cam-hint" id="cam-hint">Tap for photo · hold for video</div></div>'+nav()+'</div>';}
+function cameraScreen(){const urgent=[...state.sparks.values()].find(x=>x.ends_soon),uc=urgent&&state.conversations.find(c=>c.id===urgent.conversation_id);const target=state.quickTarget&&state.conversations.find(c=>c.id===state.quickTarget);return '<div class="screen camera-screen cam2"><div class="camera-preview"><video id="camera-video" class="'+(state.facing==="user"?"mirror":"")+'" autoplay playsinline muted disablepictureinpicture poster="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=="></video><div class="camera-focus-ring" hidden aria-hidden="true"></div><div id="camera-message" class="camera-msg" role="status"><span class="camera-spinner" aria-hidden="true"></span><span>Opening camera…</span></div></div><header class="cam-top">'+btn("tab","Close camera","x","gbtn","chats")+'<span class="grow"></span>'+(target?'<span class="to-pill">To: '+esc(titleFor(target))+'</span>':"")+'</header><div class="tool-rail">'+btn("flip-camera","Switch camera","flip","flat")+btn("camera-gallery","Gallery","image","flat")+'</div><div class="cam-bottom">'+(uc?'<div class="nudge">⚡ Your Spark with '+esc(titleFor(uc))+' ends today</div>':"")+ '<div class="camera-zoom" aria-label="Digital camera zoom"><button type="button" id="zoom-out" aria-label="Zoom out" disabled>−</button><button type="button" id="zoom-value" aria-label="Reset zoom" disabled>1×</button><button type="button" id="zoom-in" aria-label="Zoom in" disabled>+</button></div><button class="shutter-big" disabled aria-label="Tap for photo, hold for video"><span></span></button><div class="cam-hint" id="cam-hint">Tap for photo · hold for video</div></div>'+nav()+'</div>';}
 let cameraGeneration=0,cameraStarting=false,cameraCaptureBusy=false,cameraHold=false;
+let cameraZoom=1,cameraFocusTimer=null,cameraFocusNotice=false,cameraFocusSerial=0;
+function updateCameraZoom(value){
+ cameraZoom=Math.max(1,Math.min(4,Math.round(value*10)/10));
+ const v=$("camera-video");
+ if(v)v.style.transform=(state.facing==="user"?"scaleX(-1) ":"")+"scale("+cameraZoom+")";
+ const label=$("zoom-value"),minus=$("zoom-out"),plus=$("zoom-in"),ready=Boolean(v?.parentElement.classList.contains("ready"));
+ if(label){label.textContent=cameraZoom.toFixed(1).replace(/\.0$/,"")+"×";label.disabled=!ready;}
+ if(minus)minus.disabled=!ready||cameraZoom<=1;
+ if(plus)plus.disabled=!ready||cameraZoom>=4;
+}
+function flipCamera(){
+ if(cameraCaptureBusy||cameraHold||state.recorder?.state==="recording"){toast("Finish capturing before switching cameras.");return;}
+ stopCamera();state.facing=state.facing==="user"?"environment":"user";hap("tick");render();
+}
+async function focusCamera(preview,x,y){
+ const track=state.mediaStream?.getVideoTracks()[0],v=$("camera-video"),gen=cameraGeneration;
+ if(!track||!v?.videoWidth||!preview.isConnected||!preview.classList.contains("ready"))return;
+ const serial=++cameraFocusSerial;
+ const caps=track.getCapabilities?.()||{},settings=track.getSettings?.()||{},supported=navigator.mediaDevices?.getSupportedConstraints?.()||{};
+ const pointSupported=Boolean(caps.pointsOfInterest||Object.hasOwn(settings,"pointsOfInterest")||supported.pointsOfInterest);
+ const mode=caps.focusMode?.includes("single-shot")?"single-shot":caps.focusMode?.includes("continuous")?"continuous":null;
+ const unavailable=()=>{if(!cameraFocusNotice){cameraFocusNotice=true;toast("Tap focus isn’t available on this camera. Autofocus stays on.");}};
+ const ring=preview.querySelector(".camera-focus-ring");ring.hidden=true;
+ const rect=preview.getBoundingClientRect(),px=Math.max(0,Math.min(1,(x-rect.left)/rect.width)),py=Math.max(0,Math.min(1,(y-rect.top)/rect.height));
+ if(!pointSupported&&mode!=="single-shot"){unavailable();return;}
+ const crop=C.coverCrop(v.videoWidth,v.videoHeight,preview.clientWidth,preview.clientHeight,cameraZoom);
+ const point={x:(crop.x+crop.w*(state.facing==="user"?1-px:px))/v.videoWidth,y:(crop.y+crop.h*py)/v.videoHeight};
+ const constraint={};
+ if(pointSupported)constraint.pointsOfInterest=[point];
+ if(mode)constraint.focusMode={exact:mode};
+ try{
+  await track.applyConstraints(constraint);
+  if(gen!==cameraGeneration||serial!==cameraFocusSerial||!preview.isConnected)return;
+  const actual=track.getSettings?.()||{};
+  // Unknown constraints are silently ignored by some browsers. Never claim point focus without support.
+  if(pointSupported&&(!actual.pointsOfInterest?.length)){unavailable();return;}
+  if(!pointSupported){if(actual.focusMode==="single-shot")toast("Autofocus requested");else unavailable();return;}
+  ring.style.left=(px*100)+"%";ring.style.top=(py*100)+"%";ring.hidden=false;hap("tick");
+  setTimeout(()=>{if(serial===cameraFocusSerial)ring.hidden=true;},750);
+ }catch{if(gen===cameraGeneration&&serial===cameraFocusSerial)unavailable();}
+}
+function wireCameraGestures(){
+ const preview=app.querySelector(".camera-preview");if(!preview)return;
+ const pointers=new Map();let pinch=null,wasPinching=false,last=null;
+ const distance=()=>{const [a,b]=[...pointers.values()];return Math.hypot(a.x-b.x,a.y-b.y);};
+ const clearTap=()=>{clearTimeout(cameraFocusTimer);cameraFocusTimer=null;last=null;};
+ preview.addEventListener("pointerdown",e=>{
+  if(!preview.classList.contains("ready")||cameraCaptureBusy||cameraHold||e.button!==0)return;
+  e.preventDefault();preview.setPointerCapture?.(e.pointerId);
+  pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,started:performance.now()});
+  if(pointers.size>=2){clearTap();wasPinching=true;if(pointers.size===2)pinch={distance:distance(),zoom:cameraZoom};}
+ });
+ preview.addEventListener("pointermove",e=>{
+  const p=pointers.get(e.pointerId);if(!p)return;p.x=e.clientX;p.y=e.clientY;
+  if(pinch&&pointers.size===2&&pinch.distance>0)updateCameraZoom(pinch.zoom*distance()/pinch.distance);
+ });
+ const finish=(e,cancel=false)=>{
+  const p=pointers.get(e.pointerId);if(!p)return;pointers.delete(e.pointerId);
+  if(wasPinching){pinch=null;if(pointers.size===0)wasPinching=false;return;}
+  if(cancel){clearTap();return;}
+  if(Math.hypot(e.clientX-p.startX,e.clientY-p.startY)>14||performance.now()-p.started>380){clearTap();return;}
+  const now=performance.now();
+  if(last&&now-last.time<320&&Math.hypot(e.clientX-last.x,e.clientY-last.y)<65){clearTap();flipCamera();return;}
+  clearTap();last={x:e.clientX,y:e.clientY,time:now};
+  const tap=last;cameraFocusTimer=setTimeout(()=>{last=null;cameraFocusTimer=null;void focusCamera(preview,tap.x,tap.y);},325);
+ };
+ preview.addEventListener("pointerup",e=>finish(e));
+ preview.addEventListener("pointercancel",e=>finish(e,true));
+ preview.addEventListener("lostpointercapture",e=>{if(pointers.has(e.pointerId))finish(e,true);});
+ $("zoom-out")?.addEventListener("click",()=>updateCameraZoom(cameraZoom-.5));
+ $("zoom-in")?.addEventListener("click",()=>updateCameraZoom(cameraZoom+.5));
+ $("zoom-value")?.addEventListener("click",()=>updateCameraZoom(1));
+}
 function cameraError(message){const n=$("camera-message");if(n){n.textContent=message;n.classList.add("camera-error");}}
 function attachCameraStream(stream){
  const v=$("camera-video");if(!v)return;
  const ready=()=>{if(!v.isConnected||state.mediaStream!==stream||v.readyState<2||!v.videoWidth)return;
-  v.parentElement.classList.add("ready");$("camera-message")?.remove();const sh=app.querySelector(".shutter-big");if(sh)sh.disabled=false;};
+  v.parentElement.classList.add("ready");$("camera-message")?.remove();const sh=app.querySelector(".shutter-big");if(sh)sh.disabled=false;updateCameraZoom(cameraZoom);};
  v.muted=true;v.playsInline=true;v.srcObject=stream;
  v.addEventListener("loadeddata",ready,{once:true});v.addEventListener("playing",ready,{once:true});
  if(typeof v.requestVideoFrameCallback==="function")v.requestVideoFrameCallback(ready);
@@ -653,13 +726,13 @@ async function startCamera(){
  }catch(e){if(gen===cameraGeneration)cameraError("Camera permission unavailable. Use Gallery or allow camera access.");}
  finally{if(gen===cameraGeneration)cameraStarting=false;}
 }
-function stopCamera(){cameraGeneration++;cameraStarting=false;cameraHold=false;if(state.recorder?.state==="recording"){const rec=state.recorder;state.recorder=null;rec.stop();}state.recorder=null;state.mediaStream?.getTracks().forEach(t=>t.stop());state.mediaStream=null;}
+function stopCamera(){cameraGeneration++;cameraStarting=false;cameraHold=false;clearTimeout(cameraFocusTimer);cameraFocusTimer=null;cameraFocusSerial++;cameraFocusNotice=false;cameraZoom=1;if(state.recorder?.state==="recording"){const rec=state.recorder;state.recorder=null;rec.stop();}state.recorder=null;state.mediaStream?.getTracks().forEach(t=>t.stop());state.mediaStream=null;}
 function portraitCanvas(v,maxSize){
- const frame=v.parentElement, crop=C.coverCrop(v.videoWidth,v.videoHeight,frame.clientWidth,frame.clientHeight), scale=Math.min(1,maxSize/Math.max(crop.w,crop.h)), canvas=document.createElement("canvas");
+ const frame=v.parentElement, crop=C.coverCrop(v.videoWidth,v.videoHeight,frame.clientWidth,frame.clientHeight,cameraZoom), scale=Math.min(1,maxSize/Math.max(crop.w,crop.h)), canvas=document.createElement("canvas");
  canvas.width=Math.max(2,Math.round(crop.w*scale/2)*2);canvas.height=Math.max(2,Math.round(crop.h*scale/2)*2);
  const g=canvas.getContext("2d");
  if(state.facing==="user"&&prefs.mirrorSave){g.translate(canvas.width,0);g.scale(-1,1);}
- return {canvas,draw:()=>g.drawImage(v,crop.x,crop.y,crop.w,crop.h,0,0,canvas.width,canvas.height)};
+ return {canvas,draw:()=>{const c=C.coverCrop(v.videoWidth,v.videoHeight,frame.clientWidth,frame.clientHeight,cameraZoom);g.drawImage(v,c.x,c.y,c.w,c.h,0,0,canvas.width,canvas.height);}};
 }
 function supportedMime(kind){const types=kind==="video"?["video/webm;codecs=vp8,opus","video/webm","video/mp4"]:["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg"];return types.find(x=>MediaRecorder.isTypeSupported(x))||"";}
 async function capture(){
@@ -741,7 +814,7 @@ function renderInner(){
  else if(state.view==="settings")app.innerHTML=settingsScreen();
  else if(state.view==="share")app.innerHTML=shareScreen();
  else if(state.view==="call"){app.innerHTML=callScreen();if(state.localCallStream)updateCallTile(uid(),state.localCallStream,"local");for(const [id,o]of state.remoteStreams)updateCallTile(id,o.s,o.status);}
- else if(state.tab==="camera"){app.innerHTML=cameraScreen();wireShutter();if(state.mediaStream)attachCameraStream(state.mediaStream);else void startCamera();}
+ else if(state.tab==="camera"){app.innerHTML=cameraScreen();wireShutter();wireCameraGestures();if(state.mediaStream)attachCameraStream(state.mediaStream);else void startCamera();}
  else{app.innerHTML=state.tab==="friends"?friendsScreen():state.tab==="moments"?momentsScreen():state.tab==="profile"?profileScreen():chatHome();hydrate();if(state.tab==="profile"&&state.myPhotos==null&&!state.loadingPhotos){state.loadingPhotos=true;loadMyPhotos().finally(()=>{state.loadingPhotos=false;});}}
 }
 function selectTab(tab){if(callsController.active)return;const changed=tab!==state.tab||!!state.view;stopTyping();if(changed){document.activeElement?.blur?.();hap("tick");}cancelVoice();hideSheet();if(tab!=="camera")stopCamera();if(state.attachment)clearAttachment();state.quickTarget=null;state.view="";state.tab=tab;render();if(changed){const sc=document.scrollingElement;if(sc)sc.scrollTop=0;}}
@@ -930,7 +1003,7 @@ document.addEventListener("click",e=>{
    case "like-post":{const liked=state.reactions.some(r=>r.user_id===uid()&&r.post_id===id);if(liked)await api.delete("reactions",{post_id:"eq."+id,user_id:"eq."+uid()});else await api.insert("reactions",{post_id:id,user_id:uid()});await loadHome();if(state.modal==="post-detail")await openPost(id);else render();break;}
    case "delete-post":if(confirm("Delete this post?")){await api.delete("posts",{id:"eq."+id,author_id:"eq."+uid()});hideSheet();await refreshAndRender();}break;
    case "delete-comment":await api.delete("comments",{id:"eq."+id,author_id:"eq."+uid()});await openPost(state.activePost.id);break;
-   case "flip-camera":if(state.recorder?.state==="recording")throw new Error("Stop recording before switching camera.");stopCamera();state.facing=state.facing==="user"?"environment":"user";render();break;
+   case "flip-camera":flipCamera();break;
    case "capture":await capture();break;
    case "send-share":await sendShare();break;
    case "voice-note":await recordVoice();break;
