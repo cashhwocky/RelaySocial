@@ -1134,3 +1134,67 @@ html.relay-ios-chat .chat-screen #message-input,html.relay-ios-chat .chat-screen
 .mp-row b{display:block;font-size:15px}.mp-row small{color:#8e8e93;font-size:12.5px}
 .mp-all{width:34px;height:34px;border-radius:11px;transform:rotate(-6deg);display:grid;place-items:center;background:linear-gradient(135deg,#ffd76a,#ff9a3d);color:#2a1604;font-weight:900;font-size:18px}
 .mp-row.everyone b{color:#ffd76a}
+
+/* Call screens: Full screen (default), Card, Call + chat. Group calls keep the grid. */
+#relay-call-surface .call-texts{display:none}
+html[data-call] #relay-call-surface.call-full:not(.group-call){background:#000;padding:0!important}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .relay-call-head,html[data-call] #relay-call-surface.call-full:not(.group-call) .call-status-line,html[data-call] #relay-call-surface.call-full:not(.group-call) .call-controls,html[data-call] #relay-call-surface.call-full:not(.group-call) .call-extras,html[data-call] #relay-call-surface.call-full:not(.group-call) .call-feedback,html[data-call] #relay-call-surface.call-full:not(.group-call) .call-texts{transition:opacity .22s ease}
+html[data-call] #relay-call-surface.call-full:not(.group-call).ui-hidden .relay-call-head,html[data-call] #relay-call-surface.call-full:not(.group-call).ui-hidden .call-status-line,html[data-call] #relay-call-surface.call-full:not(.group-call).ui-hidden .call-controls,html[data-call] #relay-call-surface.call-full:not(.group-call).ui-hidden .call-extras,html[data-call] #relay-call-surface.call-full:not(.group-call).ui-hidden .call-feedback,html[data-call] #relay-call-surface.call-full:not(.group-call).ui-hidden .call-texts{opacity:0;pointer-events:none}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .relay-call-head{position:absolute;z-index:6;top:calc(var(--sat) + 10px);left:14px;right:14px;padding:0;justify-content:flex-start;text-align:left;gap:10px}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .relay-call-head b{font-size:17px;text-shadow:0 1px 8px #0009}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .relay-call-head small{display:none}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-head-btn.iconbtn{width:38px;height:38px;background:#0008;border:0}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-status-line{position:absolute;z-index:6;top:calc(var(--sat) + 33px);left:62px;padding:0;justify-content:flex-start;gap:6px;color:#ddd;font-size:13px;text-shadow:0 1px 6px #0009}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-state-chip{background:none;border:0;padding:0;font-weight:600}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-state-chip.connected{font-size:0;gap:0}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-stage{position:absolute;inset:0;padding:0!important;z-index:1}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-grid{display:block!important;overflow:hidden}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-person{border:0}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-person.call-main-tile{position:absolute;inset:0;width:100%;height:100%;border-radius:0;background:#000;box-shadow:none;z-index:1}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-person.call-small-tile,html[data-call] #relay-call-surface.call-full:not(.group-call).voice-call .local-person{position:absolute;inset:calc(var(--sat) + 62px) 14px auto auto;width:104px;height:150px;border-radius:20px;border:2px solid #000;background:#1c1c1f;box-shadow:0 6px 20px #0009;z-index:3;display:grid;place-items:center;padding:0;flex:none}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-person.call-small-tile .avatar.xl,html[data-call] #relay-call-surface.call-full:not(.group-call).voice-call .local-person .avatar.xl{width:54px;height:54px;box-shadow:none}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-person.call-small-tile .call-tile-caption,html[data-call] #relay-call-surface.call-full:not(.group-call).voice-call .local-person .call-tile-caption,html[data-call] #relay-call-surface.call-full:not(.group-call) .call-main-tile.video .call-tile-caption{display:none}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-person.call-main-tile:not(.video){display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-person.call-main-tile:not(.video) .call-avatar-wrap{border:0;padding:0;border-radius:50%;box-shadow:0 0 0 10px #b79cff22,0 0 0 22px #b79cff10;animation:callring 3.2s ease-in-out infinite}
+@keyframes callring{50%{box-shadow:0 0 0 12px #b79cff2a,0 0 0 26px #b79cff12}}
+html.reduce-motion #relay-call-surface .call-avatar-wrap{animation:none!important}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-person.call-main-tile:not(.video) .avatar.xl{width:150px;height:150px}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-person.call-main-tile:not(.video) .call-tile-caption{display:flex;position:static;flex-direction:column;align-items:center;gap:10px;background:none;padding:0;font-size:24px;max-width:90%}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-person.call-main-tile:not(.video) .call-tile-state{background:#1c1c1f;color:#ccc;padding:6px 12px;border-radius:20px;font-size:13px}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-feedback{position:absolute;z-index:6;top:calc(var(--sat) + 62px);left:14px;right:132px;justify-content:flex-start;padding:0;min-height:0}
+html[data-call] #relay-call-surface.call-full:not(.group-call) #call-status{background:#000a;padding:6px 11px;border-radius:16px;color:#ddd}
+html[data-call] #relay-call-surface.call-full:not(.group-call) #call-status:empty{display:none}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-extras{position:absolute;z-index:6;top:calc(var(--sat) + 96px);left:14px;margin:0!important;justify-content:flex-start}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-extras .call-flip,html[data-call] #relay-call-surface.call-full:not(.group-call) .call-extras .call-minimize-pill{display:none!important}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-extras button{background:#000a!important;border:0!important}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-controls{position:absolute;z-index:6;left:14px;right:14px;bottom:calc(var(--sab) + 22px);margin:0 auto!important;width:auto;max-width:440px;padding:12px 10px;border-radius:40px;background:#1c1c1f;border:0;justify-content:space-around;gap:4px}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-control{flex:0 0 auto}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-control .call-control-label{display:none}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-control .iconbtn{width:54px;height:54px;border-radius:50%;background:#2c2c30;border:0;color:#fff;transition:background .18s,color .18s}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-control.on .iconbtn{background:#fff;color:#000}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-control.end .iconbtn{width:66px;border-radius:27px;background:#ff3b4e;color:#fff}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-icon-slash{box-shadow:0 0 0 2px #2c2c30}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-control.on .call-icon-slash{box-shadow:0 0 0 2px #fff}
+/* Card */
+html[data-call=card] #relay-call-surface.call-full:not(.group-call){background:#121214}
+html[data-call=card] #relay-call-surface.call-full:not(.group-call) .relay-call-head{position:relative;top:auto;left:auto;right:auto;padding:12px 16px 0}
+html[data-call=card] #relay-call-surface.call-full:not(.group-call) .relay-call-head b{text-shadow:none}
+html[data-call=card] #relay-call-surface.call-full:not(.group-call) .call-head-btn.iconbtn{background:#1f1f23}
+html[data-call=card] #relay-call-surface.call-full:not(.group-call) .call-status-line{position:relative;top:auto;left:auto;padding:0 16px 12px 64px;text-shadow:none;color:#aaa}
+html[data-call=card] #relay-call-surface.call-full:not(.group-call) .call-stage{position:relative;inset:auto;flex:1 1 0;padding:0 12px!important}
+html[data-call=card] #relay-call-surface.call-full:not(.group-call) .call-person.call-main-tile{border-radius:30px;background:#000}
+html[data-call=card] #relay-call-surface.call-full:not(.group-call) .call-person.call-small-tile,html[data-call=card] #relay-call-surface.call-full:not(.group-call).voice-call .local-person{inset:auto 14px 14px auto;width:92px;height:126px;border-radius:18px}
+html[data-call=card] #relay-call-surface.call-full:not(.group-call) .call-feedback,html[data-call=card] #relay-call-surface.call-full:not(.group-call) .call-extras{position:static;justify-content:center;margin:8px auto 0!important}
+html[data-call=card] #relay-call-surface.call-full:not(.group-call) .call-feedback{padding:0 14px}
+html[data-call=card] #relay-call-surface.call-full:not(.group-call) .call-controls{position:static;background:none;max-width:460px;width:100%;padding:14px 8px 0;margin:0 auto calc(var(--sab) + 16px)!important}
+html[data-call=card] #relay-call-surface.call-full:not(.group-call) .call-control .call-control-label{display:block;color:#bbb;font-size:11px}
+html[data-call=card] #relay-call-surface.call-full:not(.group-call) .call-control.end .iconbtn{width:54px;border-radius:50%}
+html[data-call=card] #relay-call-surface.call-full:not(.group-call) .call-icon-slash{box-shadow:0 0 0 2px #2c2c30}
+/* Call + chat */
+html[data-call=chat] #relay-call-surface.call-full:not(.group-call) .call-texts{display:flex;position:absolute;z-index:6;left:14px;right:96px;bottom:calc(var(--sab) + 112px);flex-direction:column;align-items:flex-start;gap:6px}
+html[data-call=chat] #relay-call-surface.call-full:not(.group-call) .call-texts button{background:#000b;color:#fff;padding:8px 12px;border-radius:16px;font-size:14px;text-align:left;max-width:100%;overflow-wrap:anywhere;animation:calltext .25s ease-out}
+html[data-call=chat] #relay-call-surface.call-full:not(.group-call) .call-texts b{font-weight:700}
+@keyframes calltext{from{opacity:0;transform:translateY(6px)}}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .relay-call-head .grow{align-self:flex-start;padding-top:1px}
+html[data-call] #relay-call-surface.call-full:not(.group-call) .call-status-line{top:calc(var(--sat) + 34px)}
+html[data-call=card] #relay-call-surface.call-full:not(.group-call) .call-status-line{top:auto;margin-top:-16px}
