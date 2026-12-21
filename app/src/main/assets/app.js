@@ -222,17 +222,35 @@ async function textDirectory(cid,{approve=false}={}){
 }
 async function decodeTextRows(cid,rows){
  if(!rows.some(r=>r.e2ee))return rows;
- let directory;try{directory=await textDirectory(cid);}catch(e){securityError=e.message;return rows.map(m=>m.e2ee?{...m,body:"Encrypted text unavailable on this device",textLocked:true}:m);}
- return Promise.all(rows.map(async m=>{
-  if(!m.e2ee)return m;const sender=directory.senders.get(m.e2ee_sender);
+ const owner=uid(),current=()=>uid()===owner&&state.chat?.id===cid&&state.view==="chat";
+ let directory;
+ try{directory=await textDirectory(cid);}catch(e){
+  if(current()){securityError=e.message;pendingTrust=null;}
+  return rows.map(m=>m.e2ee?{...m,body:"Could not access encryption keys. Tap Retry above.",textLocked:true}:m);
+ }
+ if(current()){securityError="";if(pendingTrust?.cid===cid)pendingTrust=null;}
+ let needsTrust=false,failed=false;
+ const decoded=await Promise.all(rows.map(async m=>{
+  if(!m.e2ee)return m;
+  const ownBox=m.e2ee.boxes?.some(b=>b.d===directory.device.id);
+  if(!ownBox)return {...m,body:"This text was sent before this device was registered. Ask the sender to resend it.",textLocked:true};
+  const sender=directory.senders.get(m.e2ee_sender);
+  if(!sender&&directory.changed.length){needsTrust=true;return {...m,body:"New encryption device. Review it above to read this text.",textLocked:true};}
   try{if(!sender)throw Error("Unknown sender device");const body=await RelayTextCrypto.openText(m,m.e2ee,directory.device,sender);return {...m,body};}
-  catch{return {...m,body:"Encrypted text unavailable on this device",textLocked:true};}
+  catch{failed=true;return {...m,body:"Couldn't decrypt this text. Tap Retry above.",textLocked:true};}
  }));
+ if(current()){
+  if(needsTrust)pendingTrust={cid,owner,fingerprint:directory.fingerprint,names:directory.changed};
+  if(failed)securityError="Message could not be authenticated";
+ }
+ return decoded;
 }
 function textSafetyBar(){
  if(!textPolicy)return "";
- return '<div class="text-security-bar">'+icon("lock",true)+'<span>'+(legacyHistory?"Older history · not end-to-end encrypted":"New texts require device encryption")+'</span><button data-action="legacy-history" type="button">'+(legacyHistory?"New texts":"Older history")+'</button></div>';
+ const trust=pendingTrust?.cid===state.chat?.id&&pendingTrust?.owner===uid();
+ return '<div class="text-security-bar">'+icon("lock",true)+'<span>'+(legacyHistory?"Older history · not end-to-end encrypted":trust?"Confirm new encryption device":securityError?"Encryption needs attention":"New texts use device encryption")+'</span>'+(trust?'<button data-action="review-text-device" type="button">Review</button>':securityError?'<button data-action="retry-text" type="button">Retry</button>':"")+'<button data-action="legacy-history" type="button">'+(legacyHistory?"New texts":"Older history")+'</button></div>';
 }
+function refreshTextSafety(){const bar=app.querySelector(".text-security-bar");if(bar)bar.outerHTML=textSafetyBar();}
 function isLegacy(m){return !m.e2ee&&(m.kind==="text"||textPolicy?.cutover_at&&new Date(m.created_at)<new Date(textPolicy.cutover_at));}
 function visibleChatMessages(){return textPolicy?state.messages.filter(m=>legacyHistory?isLegacy(m):!isLegacy(m)):state.messages;}
 async function securitySheet(){
@@ -310,13 +328,13 @@ async function loadChat(force=false){
  const fids=(rows||[]).filter(m=>m.flick).map(m=>m.id);
  if(state.v2&&fids.length){try{const o=await api.get("flick_opens",{select:"message_id,user_id,opened_at",message_id:"in.("+fids.join(",")+")"});const known=new Set(state.opens.map(x=>x.message_id+x.user_id));for(const x of o||[])if(!known.has(x.message_id+x.user_id))state.opens.push(x);}catch{}}
  if(state.chat?.id!==current||state.view!=="chat")return;
- messageReactions=rx||[];pinnedMessage=pins?.[0]||null;refreshPinned();
+ messageReactions=rx||[];pinnedMessage=pins?.[0]||null;refreshPinned();refreshTextSafety();
  const ordered=(rows||[]).reverse(),key=JSON.stringify([ordered.map(x=>[x.id,x.textLocked||false,x.body]),state.opens.length,JSON.stringify(messageReactions),pinnedMessage?.message_id,state.members.filter(x=>x.conversation_id===current&&x.user_id!==uid()).map(x=>[x.user_id,x.last_read_at])]);
  if(force||key!==state.lastChatKey){
   state.messages=ordered;state.lastChatKey=key;refreshPinned();
   const list=$("message-list");if(list){const near=chatNearBottom(list);list.innerHTML=messageHtml();if(force||near||Date.now()<keyboardPinUntil)scrollChatBottom();await hydrate(list);if(list.isConnected&&(force||near||Date.now()<keyboardPinUntil))scrollChatBottom();}
   const mine=state.members.find(x=>x.conversation_id===current&&x.user_id===uid());
-  if(!document.hidden&&ordered.some(m=>m.sender_id!==uid()&&new Date(m.created_at)>new Date(mine?.last_read_at||0))){
+  if(!document.hidden&&!ordered.some(m=>m.textLocked&&m.sender_id!==uid()&&new Date(m.created_at)>new Date(mine?.last_read_at||0))&&ordered.some(m=>m.sender_id!==uid()&&new Date(m.created_at)>new Date(mine?.last_read_at||0))){
    await api.rpc("mark_read",{p_conversation:current});
    if(mine)mine.last_read_at=new Date().toISOString();
   }
@@ -454,7 +472,7 @@ function friendsScreen(){
 function newChatSheet(){
  let friends=acceptedFriends();sheet("New chat",friends.length?'<form id="new-chat-form"><div class="fieldlabel">Group name (for multiple friends)</div><label class="field"><input name="name" maxlength="64" placeholder="Weekend crew"></label><div class="section-title">Choose friends</div>'+friends.map(p=>'<label class="user-row">'+avatar(p)+'<div class="grow"><b>'+esc(display(p))+'</b><div class="muted">@'+esc(p.username)+'</div></div><input type="checkbox" name="friend" value="'+p.id+'" style="accent-color:var(--accent);width:22px;height:22px"></label>').join("")+'<button type="submit" class="btn full" style="margin-top:18px">Create chat</button></form>':empty("users","No accepted friends yet","Add someone first.","tab-friends","Find friends"),"new-chat");
 }
-async function openChat(id){const c=state.conversations.find(x=>x.id===id);if(!c||myMembership(c)?.status!=="accepted")throw new Error("Conversation is unavailable.");hideSheet();stopTyping();cancelVoice();stopCamera();state.chat=c;state.view="chat";legacyHistory=false;pendingTrust=null;replyDraft=null;messageReactions=[];pinnedMessage=null;state.messages=[];state.lastChatKey="";sharedWall=null;wallSeq++;if(!textPolicy)await refreshTextSetup();render();await loadChat(true);}
+async function openChat(id){const c=state.conversations.find(x=>x.id===id);if(!c||myMembership(c)?.status!=="accepted")throw new Error("Conversation is unavailable.");hideSheet();stopTyping();cancelVoice();stopCamera();state.chat=c;state.view="chat";legacyHistory=false;pendingTrust=null;replyDraft=null;messageReactions=[];pinnedMessage=null;state.messages=[];state.lastChatKey="";securityError="";sharedWall=null;wallSeq++;if(!textPolicy)await refreshTextSetup();render();await loadChat(true);}
 function chatScreen(){const c=state.chat,other=c.kind==="direct"?state.members.find(m=>m.conversation_id===c.id&&m.user_id!==uid())?.user_id:null,sp=state.sparks.get(c.id);return '<div class="screen chat-screen chat2">'+chatWall(c.id)+'<header class="chat-head2">'+btn("back","Back","back","flat")+'<button class="chat-who" data-action="'+(other?"friend-profile":"chat-options")+'" data-id="'+esc(other||"")+'">'+avatarFor(c)+(other?petBuddy(profile(other),"xs"):"")+'<span class="grow"><b>'+esc(titleFor(c))+friendEmoji(c)+'</b><small>'+(c.kind==="group"?state.members.filter(m=>m.conversation_id===c.id&&m.status==="accepted").length+" members":"Private chat")+(sp?' · <span class="spk">⚡'+sp.days+' days</span>':"")+'</small></span></button>'+btn("start-voice","Voice call","phone","gbtn callv")+btn("start-video","Video call","video","gbtn callc")+btn("chat-style","Chat style and background","palette","gbtn",c.id)+'</header>'+textSafetyBar()+'<div id="chat-call-banner"></div><div id="pinned-message">'+pinBar()+'</div><div id="message-list" class="message-list">'+messageHtml()+'</div><div id="typing-status" class="typing-status" role="status" hidden></div><div id="reply-draft">'+replyBar()+'</div><form id="message-form" class="composer2"'+(legacyHistory?' hidden':'')+' >'+btn("quick-camera","Send a Flick","camera","capmini",c.id)+'<label class="field glassfield"><textarea name="message" id="message-input" rows="1" maxlength="4000" placeholder="Chat…"></textarea>'+btn("attach-chat","Attach","image","flat")+btn("voice-note","Voice note","mic","flat")+'</label><button type="submit" class="iconbtn sendbtn" aria-label="Send">'+icon("send")+'</button></form></div>';}
 function flickCard(m,mine){let label,act="";if(mine){label=openedByOther(m.id)?"Opened":"Delivered";}else if(openedBy(m.id,uid())){label="Opened";}else{label="Tap to open";act=' data-action="open-flick" data-id="'+esc(m.id)+'"';}return '<button class="flick-tile '+(act?"fresh":"")+(mine?" mine":"")+'"'+act+'><span class="ft-blur"></span><span class="ft-in"><span class="ft-icon">'+icon(m.kind==="video"?"video":"camera")+'</span><b>'+(act?"Tap to open Flick":"Flick")+'</b><small>'+(m.kind==="video"?"Video":"Photo")+' · '+(act?"view once":label)+'</small></span></button>';}
 function readReceipt(m,receiptId){
@@ -531,19 +549,65 @@ function avatarScreen(){
   glasses:styles("glasses","Glasses"),hat:styles("hat","Hats")+colors("hatColor","Hat colour"),outfit:styles("outfit","Outfit")+colors("shirt","Outfit colour"),background:colors("background","Backdrop"),pet:'<div class="lbl">Pet buddy · free</div><div class="av-grid">'+O.pet.map(v=>'<button class="av-opt pet-opt '+(d.pet===v?"on":"")+'" data-action="avatar-choice" data-key="pet" data-id="'+v+'">'+(v==="none"?'<span class="pet-none">'+icon("x")+'</span>':petSvg(v,d.petColor))+'<span>'+esc(PET_NAMES[v]||v)+'</span></button>').join("")+'</div>'+colors("petColor","Pet colour")}[sel]||"";
  return '<div class="screen full avatar-studio"><header class="topbar">'+btn("back","Back","back","gbtn")+'<h1 class="grow">Avatar</h1><button class="btn inline grad-btn" data-action="save-avatar">Save</button></header><div class="av-stage">'+avatar(d,"xl")+petBuddy({avatar:d},"l")+'<button class="chip shuffle" data-action="avatar-random">🎲 Shuffle</button></div><div class="studio-tabs2">'+cats.map(([k,l])=>'<button data-action="avatar-section" data-id="'+k+'" class="chip '+(sel===k?"on":"")+'">'+l+'</button>').join("")+'</div><div class="content">'+body+'</div></div>';
 }
-function cameraScreen(){const urgent=[...state.sparks.values()].find(x=>x.ends_soon),uc=urgent&&state.conversations.find(c=>c.id===urgent.conversation_id);const target=state.quickTarget&&state.conversations.find(c=>c.id===state.quickTarget);return '<div class="screen camera-screen cam2"><div class="camera-preview"><video id="camera-video" class="'+(state.facing==="user"?"mirror":"")+'" autoplay playsinline muted></video><div id="camera-message" class="camera-msg">Opening camera…</div></div><header class="cam-top">'+btn("tab","Close camera","x","gbtn","chats")+'<span class="grow"></span>'+(target?'<span class="to-pill">To: '+esc(titleFor(target))+'</span>':"")+'</header><div class="tool-rail">'+btn("flip-camera","Switch camera","flip","flat")+btn("camera-gallery","Gallery","image","flat")+'</div><div class="cam-bottom">'+(uc?'<div class="nudge">⚡ Your Spark with '+esc(titleFor(uc))+' ends today</div>':"")+'<button class="shutter-big" aria-label="Tap for photo, hold for video"><span></span></button><div class="cam-hint" id="cam-hint">Tap for photo · hold for video</div></div>'+nav()+'</div>';}
-async function startCamera(){
- if(!navigator.mediaDevices?.getUserMedia){$("camera-message").textContent="This device doesn't support camera capture. Use Gallery.";return;}
- try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:state.facing},width:{ideal:720},height:{ideal:1280},aspectRatio:{ideal:9/16},frameRate:{ideal:30}},audio:false});if(state.tab!=="camera"||state.view){s.getTracks().forEach(t=>t.stop());return;}state.mediaStream=s;const v=$("camera-video");if(v){v.srcObject=s;await v.play().catch(()=>{});if(v.videoWidth)$("camera-message")?.remove();else v.addEventListener("loadeddata",()=>$("camera-message")?.remove(),{once:true});}}
- catch(e){const n=$("camera-message");if(n)n.textContent="Camera permission unavailable. Use Gallery or allow camera access.";}
+function cameraScreen(){const urgent=[...state.sparks.values()].find(x=>x.ends_soon),uc=urgent&&state.conversations.find(c=>c.id===urgent.conversation_id);const target=state.quickTarget&&state.conversations.find(c=>c.id===state.quickTarget);return '<div class="screen camera-screen cam2"><div class="camera-preview"><video id="camera-video" class="'+(state.facing==="user"?"mirror":"")+'" autoplay playsinline muted disablepictureinpicture poster="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=="></video><div id="camera-message" class="camera-msg" role="status"><span class="camera-spinner" aria-hidden="true"></span><span>Opening camera…</span></div></div><header class="cam-top">'+btn("tab","Close camera","x","gbtn","chats")+'<span class="grow"></span>'+(target?'<span class="to-pill">To: '+esc(titleFor(target))+'</span>':"")+'</header><div class="tool-rail">'+btn("flip-camera","Switch camera","flip","flat")+btn("camera-gallery","Gallery","image","flat")+'</div><div class="cam-bottom">'+(uc?'<div class="nudge">⚡ Your Spark with '+esc(titleFor(uc))+' ends today</div>':"")+'<button class="shutter-big" disabled aria-label="Tap for photo, hold for video"><span></span></button><div class="cam-hint" id="cam-hint">Tap for photo · hold for video</div></div>'+nav()+'</div>';}
+let cameraGeneration=0,cameraStarting=false,cameraCaptureBusy=false,cameraHold=false;
+function cameraError(message){const n=$("camera-message");if(n){n.textContent=message;n.classList.add("camera-error");}}
+function attachCameraStream(stream){
+ const v=$("camera-video");if(!v)return;
+ const ready=()=>{if(!v.isConnected||state.mediaStream!==stream||v.readyState<2||!v.videoWidth)return;
+  v.parentElement.classList.add("ready");$("camera-message")?.remove();const sh=app.querySelector(".shutter-big");if(sh)sh.disabled=false;};
+ v.muted=true;v.playsInline=true;v.srcObject=stream;
+ v.addEventListener("loadeddata",ready,{once:true});v.addEventListener("playing",ready,{once:true});
+ if(typeof v.requestVideoFrameCallback==="function")v.requestVideoFrameCallback(ready);
+ v.play().then(()=>{if(typeof v.requestVideoFrameCallback!=="function")ready();}).catch(()=>{if(v.isConnected)cameraError("Camera couldn't start. Switch cameras or use Gallery.");});
 }
-function stopCamera(){if(state.recorder?.state==="recording")state.recorder.stop();state.recorder=null;state.mediaStream?.getTracks().forEach(t=>t.stop());state.mediaStream=null;}
+async function startCamera(){
+ if(cameraStarting)return;
+ if(!navigator.mediaDevices?.getUserMedia){cameraError("This device doesn't support camera capture. Use Gallery.");return;}
+ const gen=++cameraGeneration;cameraStarting=true;
+ try{
+  // A 4:3 sensor mode preserves more vertical field of view on Android than 16:9.
+  const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:state.facing},width:{ideal:1280},height:{ideal:960},aspectRatio:{ideal:4/3},frameRate:{ideal:30}},audio:false});
+  if(gen!==cameraGeneration||state.tab!=="camera"||state.view){stream.getTracks().forEach(t=>t.stop());return;}
+  state.mediaStream=stream;attachCameraStream(stream);
+ }catch(e){if(gen===cameraGeneration)cameraError("Camera permission unavailable. Use Gallery or allow camera access.");}
+ finally{if(gen===cameraGeneration)cameraStarting=false;}
+}
+function stopCamera(){cameraGeneration++;cameraStarting=false;cameraHold=false;if(state.recorder?.state==="recording"){const rec=state.recorder;state.recorder=null;rec.stop();}state.recorder=null;state.mediaStream?.getTracks().forEach(t=>t.stop());state.mediaStream=null;}
+function portraitCanvas(v,maxSize){
+ const frame=v.parentElement, crop=C.coverCrop(v.videoWidth,v.videoHeight,frame.clientWidth,frame.clientHeight), scale=Math.min(1,maxSize/Math.max(crop.w,crop.h)), canvas=document.createElement("canvas");
+ canvas.width=Math.max(2,Math.round(crop.w*scale/2)*2);canvas.height=Math.max(2,Math.round(crop.h*scale/2)*2);
+ const g=canvas.getContext("2d");
+ if(state.facing==="user"&&prefs.mirrorSave){g.translate(canvas.width,0);g.scale(-1,1);}
+ return {canvas,draw:()=>g.drawImage(v,crop.x,crop.y,crop.w,crop.h,0,0,canvas.width,canvas.height)};
+}
 function supportedMime(kind){const types=kind==="video"?["video/webm;codecs=vp8,opus","video/webm","video/mp4"]:["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg"];return types.find(x=>MediaRecorder.isTypeSupported(x))||"";}
-async function capture(){if(!state.mediaStream)throw new Error("Camera is unavailable.");if(state.recordMode==="video"){
- if(state.recorder?.state==="recording"){state.recorder.stop();return;}
- if(!globalThis.MediaRecorder)throw new Error("Video recording isn't supported by this WebView.");
- const mic=await navigator.mediaDevices.getUserMedia({audio:true,video:false});let videoTracks=state.mediaStream.getVideoTracks(),mirrorTimer=null;if(state.facing==="user"&&prefs.mirrorSave){const v=$("camera-video"),cv=document.createElement("canvas"),sc=Math.min(1,1280/(v.videoWidth||1280));cv.width=(v.videoWidth||1280)*sc;cv.height=(v.videoHeight||720)*sc;const g=cv.getContext("2d");g.translate(cv.width,0);g.scale(-1,1);const draw=()=>g.drawImage(v,0,0,cv.width,cv.height);draw();mirrorTimer=setInterval(draw,33);videoTracks=cv.captureStream(30).getVideoTracks();}const stream=new MediaStream([...videoTracks,...mic.getAudioTracks()]);const mime=supportedMime("video");const chunks=[];const recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);state.recorder=recorder;recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};recorder.onstop=()=>{clearInterval(mirrorTimer);if(mirrorTimer)videoTracks.forEach(t=>t.stop());mic.getTracks().forEach(t=>t.stop());if(state.recorder!==recorder)return;state.recorder=null;const blob=new Blob(chunks,{type:C.cleanMime(recorder.mimeType)||"video/webm"});showShare(blob);};recorder.start();document.querySelector(".shutter")?.classList.add("recording");setTimeout(()=>{if(recorder.state==="recording")recorder.stop();},20000);
- }else{const v=$("camera-video");if(!v?.videoWidth)throw new Error("Camera is still starting.");const canvas=document.createElement("canvas");const scale=Math.min(1,1440/Math.max(v.videoWidth,v.videoHeight));canvas.width=v.videoWidth*scale;canvas.height=v.videoHeight*scale;const g=canvas.getContext("2d");if(state.facing==="user"&&prefs.mirrorSave){g.translate(canvas.width,0);g.scale(-1,1);}g.drawImage(v,0,0,canvas.width,canvas.height);const blob=await new Promise(r=>canvas.toBlob(r,"image/jpeg",.84));if(!blob)throw new Error("Photo capture failed.");showShare(blob);}}
+async function capture(){
+ const v=$("camera-video"),gen=cameraGeneration;if(!state.mediaStream||!v?.parentElement.classList.contains("ready")||cameraCaptureBusy)return;
+ cameraCaptureBusy=true;
+ try{
+  if(state.recordMode==="video"){
+   if(!globalThis.MediaRecorder)throw new Error("Video recording isn't supported by this WebView.");
+   const mic=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+   if(gen!==cameraGeneration||!cameraHold){mic.getTracks().forEach(t=>t.stop());return;}
+   let timer=null,videoTracks=state.mediaStream.getVideoTracks(),recorder;
+   try{
+    const {canvas,draw}=portraitCanvas(v,1280);
+    if(!canvas.captureStream)throw new Error("Portrait video recording isn't supported by this browser.");
+    draw();videoTracks=canvas.captureStream(30).getVideoTracks();timer=setInterval(()=>{if(v.isConnected&&v.readyState>=2)draw();},33);
+    const stream=new MediaStream([...videoTracks,...mic.getAudioTracks()]),mime=supportedMime("video"),chunks=[];
+    recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);state.recorder=recorder;
+    recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+    recorder.onstop=()=>{clearInterval(timer);videoTracks.forEach(t=>t.stop());mic.getTracks().forEach(t=>t.stop());if(state.recorder!==recorder||gen!==cameraGeneration)return;state.recorder=null;const blob=new Blob(chunks,{type:C.cleanMime(recorder.mimeType)||"video/webm"});if(blob.size)showShare(blob);};
+    recorder.start();setTimeout(()=>{if(recorder.state==="recording")recorder.stop();},20000);
+   }catch(e){clearInterval(timer);if(videoTracks!==state.mediaStream?.getVideoTracks()&&timer)videoTracks.forEach(t=>t.stop());mic.getTracks().forEach(t=>t.stop());state.recorder=null;throw e;}
+  }else{
+   const {canvas,draw}=portraitCanvas(v,1440);draw();
+   const blob=await new Promise(r=>canvas.toBlob(r,"image/jpeg",.84));
+   if(gen!==cameraGeneration)return;if(!blob)throw new Error("Photo capture failed.");showShare(blob);
+  }
+ }finally{cameraCaptureBusy=false;}
+}
 let attachmentUrl=null;
 function clearAttachment(){if(attachmentUrl)URL.revokeObjectURL(attachmentUrl);attachmentUrl=null;state.attachment=null;}
 function attachmentHtml(file){if(attachmentUrl)URL.revokeObjectURL(attachmentUrl);attachmentUrl=URL.createObjectURL(file);const k=C.cleanMime(file.type).split("/")[0];return k==="image"?'<img class="attachment-preview" src="'+attachmentUrl+'" alt="Photo preview">':k==="video"?'<video class="attachment-preview" src="'+attachmentUrl+'" controls playsinline></video>':'<audio src="'+attachmentUrl+'" controls></audio>';}
@@ -595,7 +659,7 @@ function renderInner(){
  else if(state.view==="settings")app.innerHTML=settingsScreen();
  else if(state.view==="share")app.innerHTML=shareScreen();
  else if(state.view==="call"){app.innerHTML=callScreen();if(state.localCallStream)updateCallTile(uid(),state.localCallStream,"local");for(const [id,o]of state.remoteStreams)updateCallTile(id,o.s,o.status);}
- else if(state.tab==="camera"){app.innerHTML=cameraScreen();wireShutter();if(state.mediaStream){const v=$("camera-video");v.srcObject=state.mediaStream;v.play().catch(()=>{});$("camera-message")?.remove();}else void startCamera();}
+ else if(state.tab==="camera"){app.innerHTML=cameraScreen();wireShutter();if(state.mediaStream)attachCameraStream(state.mediaStream);else void startCamera();}
  else{app.innerHTML=state.tab==="friends"?friendsScreen():state.tab==="moments"?momentsScreen():state.tab==="profile"?profileScreen():chatHome();hydrate();if(state.tab==="profile"&&state.myPhotos==null&&!state.loadingPhotos){state.loadingPhotos=true;loadMyPhotos().finally(()=>{state.loadingPhotos=false;});}}
 }
 function selectTab(tab){if(callsController.active)return;stopTyping();if(tab!==state.tab)hap("tick");cancelVoice();hideSheet();if(tab!=="camera")stopCamera();if(state.attachment)clearAttachment();state.quickTarget=null;state.view="";state.tab=tab;render();}
@@ -642,10 +706,13 @@ async function peopleSearch(q,now=false){state.peopleQ=q;const node=$("friend-re
  let rows;try{rows=await api.rpc("search_profiles",{p_query:q});}catch(e){if(/search_profiles|schema cache|PGRST202|\(404\)/i.test(String(e.message))){const u=q.toLowerCase().replace(/^@/,"");rows=C.validName(u)?await api.rpc("lookup_profile",{p_username:u}):[];}else throw e;}
  if(seq!==searchSeq||!$("friend-result"))return;node.innerHTML=(rows||[]).length?'<div class="results">'+rows.map(personRow).join("")+'</div>':'<div class="notice" style="margin-top:10px">No one found for “'+esc(q)+'”.</div>';}
 document.addEventListener("input",e=>{if(e.target.id!=="people-q")return;clearTimeout(searchTimer);const v=e.target.value;searchTimer=setTimeout(()=>peopleSearch(v).catch(err),300);});
-function wireShutter(){const sh=app.querySelector(".shutter-big");if(!sh)return;let timer=null,held=false;
- sh.addEventListener("pointerdown",e=>{if(!state.mediaStream)return;e.preventDefault();held=false;sh.classList.add("down");timer=setTimeout(()=>{held=true;hap("long");state.recordMode="video";sh.classList.add("recording");const h=$("cam-hint");if(h)h.textContent="Recording… release to send";capture().catch(err);},320);});
- const up=()=>{sh.classList.remove("down");if(timer){clearTimeout(timer);timer=null;}if(held){held=false;sh.classList.remove("recording");if(state.recorder?.state==="recording")state.recorder.stop();}else if(state.mediaStream){hap("confirm");state.recordMode="photo";app.querySelector(".camera-preview")?.classList.add("flash");capture().catch(err);}};
- sh.addEventListener("pointerup",up);sh.addEventListener("pointercancel",()=>{sh.classList.remove("down");if(timer)clearTimeout(timer);timer=null;if(held&&state.recorder?.state==="recording")state.recorder.stop();held=false;});}
+function wireShutter(){const sh=app.querySelector(".shutter-big");if(!sh)return;let timer=null,held=false,pressed=false;
+ const reset=()=>{clearTimeout(timer);timer=null;sh.classList.remove("down");};
+ sh.addEventListener("pointerdown",e=>{if(sh.disabled||cameraCaptureBusy||!state.mediaStream||pressed)return;e.preventDefault();sh.setPointerCapture?.(e.pointerId);pressed=true;held=false;cameraHold=true;sh.classList.add("down");timer=setTimeout(()=>{if(!pressed)return;held=true;hap("long");state.recordMode="video";sh.classList.add("recording");const h=$("cam-hint");if(h)h.textContent="Recording… release to finish";capture().catch(e=>{sh.classList.remove("recording");if(h)h.textContent="Tap for photo · hold for video";err(e);});},320);});
+ const up=()=>{if(!pressed)return;pressed=false;cameraHold=false;reset();if(held){held=false;sh.classList.remove("recording");if(state.recorder?.state==="recording")state.recorder.stop();const h=$("cam-hint");if(h)h.textContent="Tap for photo · hold for video";}else if(state.mediaStream&&!sh.disabled){hap("confirm");state.recordMode="photo";app.querySelector(".camera-preview")?.classList.add("flash");capture().catch(err);}};
+ sh.addEventListener("pointerup",up);sh.addEventListener("pointercancel",()=>{pressed=false;cameraHold=false;reset();if(held&&state.recorder?.state==="recording")state.recorder.stop();held=false;sh.classList.remove("recording");});
+ sh.addEventListener("click",e=>{if(e.detail===0&&!sh.disabled&&!pressed){state.recordMode="photo";capture().catch(err);}});
+}
 let lastTap={x:innerWidth/2,y:innerHeight/2};document.addEventListener("pointerdown",e=>{lastTap={x:e.clientX,y:e.clientY};},true);
 let viewer=null;
 function closeViewer(){if(!viewer)return;const v=viewer;viewer=null;syncNativeBack();clearTimeout(v.timer);v.el.querySelector("video")?.pause();const done=()=>{v.el.remove();v.onClose?.();};if(reduceMotion())done();else v.el.animate([{opacity:1},{opacity:0}],{duration:140,easing:"ease-in"}).onfinish=done;}
@@ -737,7 +804,9 @@ document.addEventListener("click",e=>{
  if(a==="legacy-history"){legacyHistory=!legacyHistory;stopTyping();render();return;}
  if(a==="text-security"){busy(b,securitySheet);return;}
  if(a==="revoke-text-device"){busy(b,async()=>{await api.rpc("revoke_text_device",{p_id:id});await securitySheet();toast("Device removed from future encrypted texts");});return;}
- if(a==="approve-device-change"){const p=pendingTrust;if(!p||p.owner!==uid()||p.cid!==state.chat?.id)return;busy(b,async()=>{await textDirectory(p.cid,{approve:p.fingerprint});pendingTrust=null;hideSheet();await loadChat(true);toast("New devices trusted. Send your message again.");});return;}
+ if(a==="retry-text"){busy(b,async()=>{securityError="";await refreshTextSetup();await loadChat(true);});return;}
+ if(a==="review-text-device"){const p=pendingTrust;if(!p||p.owner!==uid()||p.cid!==state.chat?.id)return;sheet("New encryption device",'<p>One or more participants registered a new device: '+esc((p.names||[]).join(", "))+'. Confirm with them before trusting it. No keys or codes to enter.</p><button class="btn full" data-action="approve-device-change">Trust new device</button>',"trust-device");return;}
+ if(a==="approve-device-change"){const p=pendingTrust;if(!p||p.owner!==uid()||p.cid!==state.chat?.id)return;busy(b,async()=>{await textDirectory(p.cid,{approve:p.fingerprint});pendingTrust=null;hideSheet();await loadChat(true);toast("New devices trusted. Chat refreshed.");});return;}
  if(a==="jump-msg"){jumpMessage(id);return;}
  if(a==="cancel-reply"){replyDraft=null;if($("reply-draft"))$("reply-draft").innerHTML="";return;}
  if(a==="reply-message"){const m=state.messages.find(x=>x.id===id);if(!m||legacyHistory)return;replyDraft=m;hideSheet();if($("reply-draft"))$("reply-draft").innerHTML=replyBar();$("message-input")?.focus();return;}

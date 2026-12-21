@@ -499,7 +499,16 @@ html:not(.reduce-motion) .chat-head2{animation:relay-appear .18s ease-out}
 @keyframes relay-slide-up{from{transform:translateY(22px);opacity:.5}to{transform:none;opacity:1}}
 @media(prefers-reduced-motion:reduce){.sheet,.chat-head2,.msg-highlight .bubble{animation:none!important}}
 
-/* Preserve the full camera field of view; loading is neutral black, not decorative artwork. */
-.cam2 .camera-preview{background:#000!important}
-.cam2 .camera-preview video{object-fit:contain!important;background:#000}
-.cam2 .camera-msg{background:#000;color:#aaa}
+/* Portrait viewfinder; hide the WebView poster until an actual video frame arrives. */
+.cam2{background:#000}
+.cam2 .camera-preview{inset:auto 0;margin:0;top:50%;transform:translateY(-50%);width:100%;height:min(100%,calc(min(100vw,800px) * 16 / 9));background:#000;border-radius:0}
+.cam2 .camera-preview video{object-fit:cover!important;background:#000;visibility:hidden}
+.cam2 .camera-preview.ready video{visibility:visible}
+.cam2 .camera-preview video::-webkit-media-controls-start-playback-button{display:none!important;-webkit-appearance:none}
+.cam2 .camera-msg{display:flex;flex-direction:column;align-items:center;gap:12px;color:#bbb;top:50%;width:100%;background:transparent;line-height:1.4}
+.camera-spinner{width:25px;height:25px;border-radius:50%;border:2px solid #ffffff29;border-top-color:#ff815e;animation:relay-camera-spin .9s linear infinite}
+@keyframes relay-camera-spin{to{transform:rotate(360deg)}}
+.cam2 .shutter-big{width:76px;height:76px;border-radius:50%;border:4px solid #fff;background:var(--grad);transform:none;box-shadow:0 0 0 4px #0005,0 6px 18px #0006}
+.cam2 .shutter-big.down{transform:scale(.92)}
+.cam2 .shutter-big:disabled{opacity:.5;box-shadow:none}
+@media(prefers-reduced-motion:reduce){.camera-spinner{animation:none}}

@@ -19,6 +19,7 @@ test('first-contact pinning notices new keys and rejects substituted keys',async
  const p=assessDirectory(null,[a]);assert(!p.changed);assert(!assessDirectory(p.pins,[a]).changed);
  assert(assessDirectory(p.pins,[a,b]).changed);assert(assessDirectory(p.pins,[{...a,public_key:b.public_key}]).replaced);
 });
+test('empty first-contact directory does not block the first registered peer',()=>{const empty=assessDirectory(null,[]);assert.deepEqual(empty.pins,{});const peer=assessDirectory(empty.pins,[b]);assert.equal(peer.changed,false);assert.equal(peer.pins[b.id],b.public_key);});
 test('not reusing HPKE context',async()=>{
  const p=await sealText(meta,'fixture',a,[a,b]);const q=await sealText(meta,'fixture',a,[a,b]);assert.notEqual(p.boxes[0].enc,q.boxes[0].enc);assert.notEqual(p.boxes[1].ct,q.boxes[1].ct);
 });

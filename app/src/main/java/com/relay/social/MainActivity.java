@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -124,6 +125,11 @@ public final class MainActivity extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient(){
+            @Override public Bitmap getDefaultVideoPoster(){
+                Bitmap poster=Bitmap.createBitmap(1,1,Bitmap.Config.ARGB_8888);
+                poster.eraseColor(Color.BLACK);
+                return poster;
+            }
             @Override public void onPermissionRequest(PermissionRequest r){
                 runOnUiThread(()->{
                     if(!isTrustedOrigin(r.getOrigin())){r.deny();return;}

@@ -1,6 +1,6 @@
 {
   "id": "./",
-  "name": "Relay Social",
+  "name": "Relay",
   "short_name": "Relay",
   "description": "Private-by-default chats with accepted friends.",
   "start_url": "./",

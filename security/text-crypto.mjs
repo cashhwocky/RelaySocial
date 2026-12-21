@@ -42,7 +42,8 @@ export async function openText(meta,payload,device,sender){
 export function assessDirectory(previous,rows){
  const current=Object.fromEntries(rows.map(x=>[x.id,x.public_key]));
  if(rows.length!==Object.keys(current).length||rows.some(x=>!uuid.test(x.id)||!/^04[0-9a-f]{128}$/.test(x.public_key)))throw Error('Invalid device directory');
- if(!previous)return {changed:false,pins:current};
+ // An empty directory has never established a trust pin. First contact is still TOFU.
+ if(!previous||Object.keys(previous).length===0)return {changed:false,pins:current};
  if(Object.entries(previous).some(([id,k])=>id in current&&current[id]!==k))return {changed:true,replaced:true,pins:previous};
  return {changed:Object.keys(current).some(k=>!(k in previous)),replaced:false,pins:{...previous,...current}};
 }

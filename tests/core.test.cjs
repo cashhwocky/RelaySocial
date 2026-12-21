@@ -24,3 +24,10 @@ test('only one latest outgoing regular message receives chat status',()=>{
  assert.equal(C.latestReceiptMessageId(m,'peer'),'incoming');
  assert.equal(C.latestReceiptMessageId(m,'unknown'),null);
 });
+
+test('portrait viewfinder crops an upright landscape stream without stretching',()=>{
+ const r=C.coverCrop(1280,960,9,16);
+ assert.equal(r.w,540);assert.equal(r.h,960);assert.equal(r.x,370);assert.equal(r.y,0);
+ const portrait=C.coverCrop(720,1280,9,16);assert.deepEqual(portrait,{x:0,y:0,w:720,h:1280});
+ assert.throws(()=>C.coverCrop(0,960,9,16),/unavailable/);
+});

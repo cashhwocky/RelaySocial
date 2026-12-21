@@ -25,6 +25,12 @@ const storagePath=p=>p.split("/").map(encodeURIComponent).join("/");
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 // Messages are supplied oldest-first. A Flick has its own Opened/Delivered status.
 const latestReceiptMessageId=(messages,userId)=>{for(let i=messages.length-1;i>=0;i--){const m=messages[i];if(m.sender_id===userId&&!m.flick)return m.id;}return null;};
+// Center the camera crop to match the visible portrait view, without stretching or rotating an upright stream.
+function coverCrop(w,h,dw,dh){
+ if(![w,h,dw,dh].every(n=>Number.isFinite(n)&&n>0))throw new Error("Camera frame is unavailable.");
+ const ratio=dw/dh,sw=Math.min(w,h*ratio),sh=Math.min(h,w/ratio);
+ return {x:(w-sw)/2,y:(h-sh)/2,w:sw,h:sh};
+}
 class Api {
  constructor(config,transport=global.fetch.bind(global)){
   this.url=config.url.replace(/\/$/,"");this.key=config.publishableKey;this.transport=transport;this.session=null;this.refreshing=null;this.media=new Map();
@@ -86,7 +92,7 @@ class Api {
   this.media.set(key,promise);return promise;
  }
 }
-const exports={Api,escapeHtml,validName,validUUID,emailFor,normalizeAvatar,avatarDefaults,AV_OPTIONS,cleanMime,storagePath,wait,latestReceiptMessageId};
+const exports={Api,escapeHtml,validName,validUUID,emailFor,normalizeAvatar,avatarDefaults,AV_OPTIONS,cleanMime,storagePath,wait,latestReceiptMessageId,coverCrop};
 if(typeof module!=="undefined"&&module.exports)module.exports=exports;
 else global.RelayCore=exports;
 })(typeof window!=="undefined"?window:globalThis);
@@ -1626,7 +1632,7 @@ var RelayTextCrypto = (() => {
   function assessDirectory(previous, rows) {
     const current = Object.fromEntries(rows.map((x) => [x.id, x.public_key]));
     if (rows.length !== Object.keys(current).length || rows.some((x) => !uuid.test(x.id) || !/^04[0-9a-f]{128}$/.test(x.public_key))) throw Error("Invalid device directory");
-    if (!previous) return { changed: false, pins: current };
+    if (!previous || Object.keys(previous).length === 0) return { changed: false, pins: current };
     if (Object.entries(previous).some(([id, k]) => id in current && current[id] !== k)) return { changed: true, replaced: true, pins: previous };
     return { changed: Object.keys(current).some((k) => !(k in previous)), replaced: false, pins: { ...previous, ...current } };
   }

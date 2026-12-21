@@ -17,11 +17,11 @@ def scene_png():
     d.polygon([(0,1280),(0,980),(200,900),(380,960),(560,880),(720,940),(720,1280)],fill=(26,8,26))
     b=io.BytesIO();im.filter(ImageFilter.GaussianBlur(1)).save(b,'PNG');return b.getvalue()
 SCENE=scene_png()
-FAKE_CAMERA='''(()=>{const c=document.createElement("canvas");c.width=720;c.height=1280;const x=c.getContext("2d");let t=0;
+FAKE_CAMERA='''(()=>{const c=document.createElement("canvas");c.width=1280;c.height=960;const x=c.getContext("2d");x.scale(1280/720,960/1280);let t=0;
 function draw(){const g=x.createLinearGradient(0,0,0,1280);g.addColorStop(0,"#ffcf7a");g.addColorStop(.45,"#ff7a4a");g.addColorStop(.75,"#7a2d5a");g.addColorStop(1,"#1a0a1c");x.fillStyle=g;x.fillRect(0,0,720,1280);
 x.fillStyle="#ffecbe";x.beginPath();x.arc(510+Math.sin(t/40)*4,340,80,0,7);x.fill();x.fillStyle="#3a1230";x.beginPath();x.moveTo(0,1280);x.lineTo(0,820);x.lineTo(160,700);x.lineTo(300,800);x.lineTo(470,640);x.lineTo(620,760);x.lineTo(720,720);x.lineTo(720,1280);x.fill();
 x.fillStyle="#1a081a";x.beginPath();x.moveTo(0,1280);x.lineTo(0,980);x.lineTo(200,900);x.lineTo(380,960);x.lineTo(560,880);x.lineTo(720,940);x.lineTo(720,1280);x.fill();t++;}draw();setInterval(draw,33);
-const stream=c.captureStream(30);navigator.mediaDevices.getUserMedia=async(o)=>{if(o&&o.video)return c.captureStream(30);return new MediaStream();};})();'''
+const stream=c.captureStream(30);navigator.mediaDevices.getUserMedia=async(o)=>{if(o&&o.video){await new Promise(r=>setTimeout(r,800));return c.captureStream(30);}return new MediaStream();};})();'''
 ROOT=Path(__file__).resolve().parents[1]
 ASSETS=ROOT/'app/src/main/assets'
 OUT=ROOT/'screenshots'
@@ -173,12 +173,19 @@ with sync_playwright() as p:
     page.wait_for_timeout(400)
     page.get_by_role('button',name='Back',exact=True).click()
     page.locator('.capbtn').click()
-    try: page.wait_for_function("document.getElementById('camera-video')?.videoWidth>0",timeout=15000)
-    except Exception as e: print('camera feed slow:',e)
+    page.wait_for_selector('.camera-msg')
+    expect(page.locator('#camera-video')).to_have_css('visibility','hidden')
+    expect(page.locator('.shutter-big')).to_be_disabled()
+    page.wait_for_selector('.camera-preview.ready',timeout=15000)
+    expect(page.locator('#camera-video')).to_have_css('object-fit','cover')
+    expect(page.locator('.shutter-big')).to_be_enabled()
     page.wait_for_timeout(600)
     page.screenshot(path=str(OUT/'05-camera.png'))
     page.locator('.shutter-big').click()
     page.wait_for_selector('.share-sheet')
+    preview=page.locator('.share-preview img')
+    expect(preview).to_be_visible()
+    assert preview.evaluate('(img)=>img.naturalHeight>img.naturalWidth')
     page.locator('.pick').first.click()
     page.locator('.moment-toggle').click()
     page.wait_for_timeout(500)
