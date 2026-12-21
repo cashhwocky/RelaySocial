@@ -5,6 +5,23 @@ from datetime import datetime, timedelta, timezone
 import json, os
 from urllib.parse import urlparse, parse_qs
 from playwright.sync_api import sync_playwright
+import io
+from PIL import Image, ImageDraw, ImageFilter
+def scene_png():
+    w,h=720,1280;im=Image.new('RGB',(w,h));d=ImageDraw.Draw(im)
+    for y in range(h):
+        t=y/h;c=(int(255-120*t),int(190-150*t),int(110-40*t)) if t<.6 else (int(135-110*(t-.6)/.4),int(40-25*(t-.6)/.4),int(70-40*(t-.6)/.4))
+        d.line([(0,y),(w,y)],fill=c)
+    d.ellipse([430,260,590,420],fill=(255,236,190))
+    d.polygon([(0,1280),(0,820),(160,700),(300,800),(470,640),(620,760),(720,720),(720,1280)],fill=(58,18,48))
+    d.polygon([(0,1280),(0,980),(200,900),(380,960),(560,880),(720,940),(720,1280)],fill=(26,8,26))
+    b=io.BytesIO();im.filter(ImageFilter.GaussianBlur(1)).save(b,'PNG');return b.getvalue()
+SCENE=scene_png()
+FAKE_CAMERA='''(()=>{const c=document.createElement("canvas");c.width=720;c.height=1280;const x=c.getContext("2d");let t=0;
+function draw(){const g=x.createLinearGradient(0,0,0,1280);g.addColorStop(0,"#ffcf7a");g.addColorStop(.45,"#ff7a4a");g.addColorStop(.75,"#7a2d5a");g.addColorStop(1,"#1a0a1c");x.fillStyle=g;x.fillRect(0,0,720,1280);
+x.fillStyle="#ffecbe";x.beginPath();x.arc(510+Math.sin(t/40)*4,340,80,0,7);x.fill();x.fillStyle="#3a1230";x.beginPath();x.moveTo(0,1280);x.lineTo(0,820);x.lineTo(160,700);x.lineTo(300,800);x.lineTo(470,640);x.lineTo(620,760);x.lineTo(720,720);x.lineTo(720,1280);x.fill();
+x.fillStyle="#1a081a";x.beginPath();x.moveTo(0,1280);x.lineTo(0,980);x.lineTo(200,900);x.lineTo(380,960);x.lineTo(560,880);x.lineTo(720,940);x.lineTo(720,1280);x.fill();t++;requestAnimationFrame(draw);}draw();
+const stream=c.captureStream(30);navigator.mediaDevices.getUserMedia=async(o)=>{if(o&&o.video)return c.captureStream(30);return new MediaStream();};})();'''
 ROOT=Path(__file__).resolve().parents[1]
 ASSETS=ROOT/'app/src/main/assets'
 OUT=ROOT/'screenshots'
@@ -30,7 +47,7 @@ messages=[
     msg(3,0,2,'Wait I need to hear this',18),msg(4,0,1,'I’ll send it later today',12),msg(5,0,2,'Okay bet! See you soon :)',3),msg(9,0,2,'',1,True),
     msg(6,1,3,'That was actually so funny',14),msg(7,2,4,'Everyone free this weekend?',4),msg(8,3,1,'Good luck at practice!',90),
 ]
-posts=[dict(id=uid(201),author_id=uid(2),kind='moment',body='Finally finished my playlist 🎧',created_at=time(25),media_path=None,media_kind=None),
+posts=[dict(id=uid(201),author_id=uid(2),kind='moment',body='golden hour hits different',created_at=time(25),media_path='post/x/scene.png',media_kind='image'),
        dict(id=uid(202),author_id=uid(4),kind='post',body='Weekend plans? Let’s get everyone together.',created_at=time(40),media_path=None,media_kind=None),
        dict(id=uid(203),author_id=uid(3),kind='moment',body='Today was a good day.',created_at=time(55),media_path=None,media_kind=None)]
 friends=[dict(id=uid(30+n),requester=uid(1),recipient=uid(n),status='accepted',created_at=time(1000)) for n in range(2,6)]
@@ -44,6 +61,8 @@ def intercept(route):
         if f.is_file(): route.fulfill(path=str(f))
         else: route.fulfill(status=404)
         return
+    if parsed.hostname=='czvuyxdbbzradtpfhojr.supabase.co' and parsed.path.startswith('/storage/v1/object'):
+        route.fulfill(status=200,headers={'access-control-allow-origin':'*'},content_type='image/png',body=SCENE);return
     if parsed.hostname!='czvuyxdbbzradtpfhojr.supabase.co':
         route.abort();return
     headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,PATCH,DELETE,OPTIONS','access-control-allow-headers':'*'}
@@ -65,6 +84,7 @@ with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH') or None,headless=True,args=['--no-sandbox'])
     page=browser.new_page(viewport={'width':393,'height':846},device_scale_factor=2,is_mobile=True,has_touch=True)
     page.route('**/*',intercept)
+    page.add_init_script(FAKE_CAMERA)
     page.on('pageerror',lambda exc:print('PAGE ERROR:',exc))
     page.goto('https://relay-screenshot.test/index.html')
     page.wait_for_selector('#auth-form')
@@ -77,25 +97,39 @@ with sync_playwright() as p:
     page.locator('[name=password]').fill('fictional-password')
     page.locator('#auth-form button[type=submit]').click()
     page.wait_for_selector('.camera-screen')
-    page.wait_for_timeout(500)
+    page.wait_for_function("document.getElementById('camera-video')?.videoWidth>0")
+    page.wait_for_timeout(600)
     page.screenshot(path=str(OUT/'02-camera.png'))
+    page.locator('.orb').click()
+    page.wait_for_selector('.share-sheet')
+    page.locator('.pick').first.click()
+    page.locator('.moment-toggle').click()
+    page.wait_for_timeout(700)
+    page.screenshot(path=str(OUT/'03-send-flick.png'))
+    page.get_by_role('button',name='Back',exact=True).click()
     page.locator('.dock-inbox').click()
     page.wait_for_selector('.inbox-row')
-    page.wait_for_timeout(700)
-    page.screenshot(path=str(OUT/'03-inbox.png'))
+    page.wait_for_timeout(800)
+    page.screenshot(path=str(OUT/'04-inbox.png'))
     page.locator('.inbox-row').first.click()
     page.wait_for_selector('#message-list')
-    page.wait_for_timeout(600)
-    page.screenshot(path=str(OUT/'04-conversation.png'))
+    page.wait_for_timeout(700)
+    page.screenshot(path=str(OUT/'05-chat.png'))
+    page.locator('.flick-card.fresh').click()
+    page.wait_for_selector('.viewer img')
+    page.wait_for_timeout(2200)
+    page.screenshot(path=str(OUT/'06-flick-viewer.png'))
+    page.locator('[data-viewer=close]').click()
+    page.wait_for_timeout(500)
     page.get_by_role('button',name='Back',exact=True).click()
     page.locator('.dock-pill[data-id=moments]').click()
     page.wait_for_selector('.mcard')
-    page.wait_for_timeout(700)
-    page.screenshot(path=str(OUT/'05-moments.png'))
+    page.wait_for_timeout(900)
+    page.screenshot(path=str(OUT/'07-moments.png'))
     page.locator('.me-btn').first.click()
     page.wait_for_selector('.pass')
-    page.wait_for_timeout(600)
-    page.screenshot(path=str(OUT/'06-you.png'))
+    page.wait_for_timeout(700)
+    page.screenshot(path=str(OUT/'08-you.png'))
     browser.close()
 print('Captured screenshots:', ', '.join(x.name for x in sorted(OUT.glob('*.png'))))
 

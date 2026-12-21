@@ -1,6 +1,10 @@
-# Relay Social
+<p align="center"><img src="app/src/main/assets/icon-512.png" width="112" alt="Relay icon"></p>
 
-A chat-first, private social app for Android. Built with an original visual identity, a floating liquid-glass navigation bar, and customizable code-drawn cartoon avatars. The same client is available as an iOS-friendly installable web app.
+<h1 align="center">Relay Social</h1>
+
+<p align="center"><b>Flicks, Sparks and Moments with your actual friends.</b></p>
+
+A camera-first, private social app for Android: send view-once Flicks, keep Sparks going, post 24-hour Moments, and call friends with real system calls. Customizable code-drawn cartoon avatars. The same client is available as an iOS-friendly installable web app.
 
 ## Android alpha
 
@@ -10,10 +14,11 @@ Download the latest **prerelease APK** from [GitHub Releases](https://github.com
 
 These screenshots are rendered by the actual Android app's packaged HTML/CSS/JS client in a phone-sized Chromium viewport using isolated fictional data. They are not AI-generated artwork or Android emulator captures. The screenshot CI job publishes PNGs to the [screenshots](screenshots/) directory.
 
-| Camera | Inbox | Chat |
-| --- | --- | --- |
-| ![Camera](screenshots/02-camera.png) | ![Inbox](screenshots/03-inbox.png) | ![Chat](screenshots/04-conversation.png) |
-| ![Moments](screenshots/05-moments.png) | ![You](screenshots/06-you.png) | ![Login](screenshots/01-login.png) |
+| Camera | Send a Flick | Inbox | Chat |
+| --- | --- | --- | --- |
+| ![Camera](screenshots/02-camera.png) | ![Send a Flick](screenshots/03-send-flick.png) | ![Inbox](screenshots/04-inbox.png) | ![Chat](screenshots/05-chat.png) |
+| **Viewing a Flick** | **Moments** | **You** | **Sign in** |
+| ![Flick viewer](screenshots/06-flick-viewer.png) | ![Moments](screenshots/07-moments.png) | ![You](screenshots/08-you.png) | ![Sign in](screenshots/01-login.png) |
 
 ## Features implemented
 

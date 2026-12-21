@@ -227,3 +227,10 @@ html,body{background:var(--bg)!important}
 .group-avatar{background:var(--surface2)!important;color:var(--accent)!important}
 .settings-row .iconbtn{background:var(--surface2)!important;color:var(--accent)!important;border:0!important}
 .message-actions{opacity:.5}
+.btn.full.send-btn{width:auto}
+.auth .btn.secondary{background:var(--surface2);color:var(--text);border:1px solid var(--line)}
+.relay-mark{background:url(icon-192.png) center/cover;border-radius:30%;transform:none!important;width:34px;height:34px;box-shadow:0 4px 14px #0006}
+.relay-mark:before,.relay-mark:after{display:none}
+.splash .relay-mark{width:72px;height:72px;transform:none!important}
+.auth .brand{gap:10px}
+.auth{background:radial-gradient(circle at 85% 0%,#ff6a3d38,transparent 50%),var(--bg)!important}
