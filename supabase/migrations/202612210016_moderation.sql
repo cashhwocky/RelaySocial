@@ -105,4 +105,18 @@ revoke all on function public.relay_is_moderator(),public.mod_ban(uuid,text),pub
 grant execute on function public.relay_is_moderator(),public.mod_ban(uuid,text),public.mod_unban(uuid),public.mod_find(text),public.mod_bans(),public.mod_reports(),public.mod_dismiss_report(uuid),public.mod_remove_content(text,uuid),public.mod_set_moderator(uuid,boolean) to authenticated;
 revoke all on function relay_private.is_moderator(uuid),relay_private.is_banned(uuid) from public,anon;
 grant execute on function relay_private.is_moderator(uuid),relay_private.is_banned(uuid) to authenticated;
+-- Mods can add someone as a friend instantly (no request to accept). Blocks are still respected,
+-- and the other person can remove or block the mod at any time.
+create function public.mod_add_friend(p_user uuid) returns void language plpgsql security definer set search_path='' as $$
+declare u uuid:=auth.uid();
+begin
+ if not relay_private.is_moderator(u) then raise exception 'Moderators only'; end if;
+ if p_user is null or p_user=u or not exists(select 1 from public.profiles where id=p_user) then raise exception 'User not found'; end if;
+ if relay_private.is_blocked(u,p_user) then raise exception 'One of you has blocked the other'; end if;
+ if relay_private.is_banned(p_user) then raise exception 'That account is banned'; end if;
+ update public.friendships set status='accepted' where least(requester,recipient)=least(u,p_user) and greatest(requester,recipient)=greatest(u,p_user);
+ if not found then insert into public.friendships(requester,recipient,status) values(u,p_user,'accepted'); end if;
+end $$;
+revoke all on function public.mod_add_friend(uuid) from public,anon;
+grant execute on function public.mod_add_friend(uuid) to authenticated;
 commit;
