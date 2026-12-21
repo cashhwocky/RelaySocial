@@ -24,10 +24,10 @@ chats=[dict(id=uid(10+n),owner=uid(1),kind='group' if n==3 else 'direct',name='F
 members=[]
 for c,ids in zip(chats,[[1,2],[1,3],[1,2,3,4],[1,5]]):
     for n in ids: members.append(dict(conversation_id=c['id'],user_id=uid(n),status='accepted',invited_by=uid(1),last_read_at=time(70)))
-def msg(n,chat,sender,body,mins): return dict(id=uid(100+n),conversation_id=chats[chat]['id'],sender_id=uid(sender),body=body,kind='text',created_at=time(mins),media_path=None)
+def msg(n,chat,sender,body,mins,flick=False): return dict(id=uid(100+n),conversation_id=chats[chat]['id'],sender_id=uid(sender),body=body,kind='image' if flick else 'text',created_at=time(mins),media_path=('chat/x/y/'+str(n)+'.jpg') if flick else None,flick=flick)
 messages=[
     msg(1,0,2,'Are we still meeting Friday?',34),msg(2,0,1,'Yeah! I have a new playlist for the ride.',27),
-    msg(3,0,2,'Wait I need to hear this',18),msg(4,0,1,'I’ll send it later today',12),msg(5,0,2,'Okay bet! See you soon :)',2),
+    msg(3,0,2,'Wait I need to hear this',18),msg(4,0,1,'I’ll send it later today',12),msg(5,0,2,'Okay bet! See you soon :)',3),msg(9,0,2,'',1,True),
     msg(6,1,3,'That was actually so funny',14),msg(7,2,4,'Everyone free this weekend?',4),msg(8,3,1,'Good luck at practice!',90),
 ]
 posts=[dict(id=uid(201),author_id=uid(2),kind='moment',body='Finally finished my playlist 🎧',created_at=time(25),media_path=None,media_kind=None),
@@ -51,6 +51,7 @@ def intercept(route):
     p=parsed.path; q=parse_qs(parsed.query)
     if p=='/auth/v1/user': value=session['user']
     elif p.startswith('/auth/v1/token'): value=session
+    elif p=='/rest/v1/rpc/my_sparks': value=[dict(conversation_id=chats[0]['id'],days=87,ends_soon=False),dict(conversation_id=chats[3]['id'],days=3,ends_soon=True)]
     elif p.startswith('/rest/v1/rpc/'): value=None
     elif p.endswith('/messages'):
         rows=messages
@@ -75,27 +76,26 @@ with sync_playwright() as p:
     page.locator('[name=username]').fill('jamie')
     page.locator('[name=password]').fill('fictional-password')
     page.locator('#auth-form button[type=submit]').click()
-    page.wait_for_selector('.chat-row')
-    page.screenshot(path=str(OUT/'02-chats.png'))
-    page.locator('.chat-row [data-action=open-chat]').first.click()
+    page.wait_for_selector('.camera-screen')
+    page.wait_for_timeout(500)
+    page.screenshot(path=str(OUT/'02-camera.png'))
+    page.locator('.dock-inbox').click()
+    page.wait_for_selector('.inbox-row')
+    page.wait_for_timeout(700)
+    page.screenshot(path=str(OUT/'03-inbox.png'))
+    page.locator('.inbox-row').first.click()
     page.wait_for_selector('#message-list')
-    page.wait_for_timeout(350)
-    page.screenshot(path=str(OUT/'03-conversation.png'))
+    page.wait_for_timeout(600)
+    page.screenshot(path=str(OUT/'04-conversation.png'))
     page.get_by_role('button',name='Back',exact=True).click()
-    page.locator('[data-action=new-chat]').click()
-    page.wait_for_selector('#new-chat-form')
-    page.screenshot(path=str(OUT/'04-group-create.png'))
-    page.get_by_role('button',name='Close',exact=True).click()
-    dock=page.locator('.glass-nav').bounding_box()
-    x=dock['x']+dock['width']/8; y=dock['y']+dock['height']/2
-    page.mouse.move(x,y); page.mouse.down(); page.mouse.move(x+dock['width']/2,y,steps=12); page.mouse.up()
-    page.wait_for_selector('.nav-item[data-id=moments].active')
-    page.wait_for_selector('.post-card')
+    page.locator('.dock-pill[data-id=moments]').click()
+    page.wait_for_selector('.mcard')
+    page.wait_for_timeout(700)
     page.screenshot(path=str(OUT/'05-moments.png'))
-    page.locator('.nav-item[data-id=profile]').click()
-    page.locator('[data-action=avatar-editor]').click()
-    page.wait_for_selector('.avatar-stage')
-    page.screenshot(path=str(OUT/'06-avatar.png'))
+    page.locator('.me-btn').first.click()
+    page.wait_for_selector('.pass')
+    page.wait_for_timeout(600)
+    page.screenshot(path=str(OUT/'06-you.png'))
     browser.close()
 print('Captured screenshots:', ', '.join(x.name for x in sorted(OUT.glob('*.png'))))
 

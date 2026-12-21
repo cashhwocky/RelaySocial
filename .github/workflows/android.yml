@@ -32,12 +32,12 @@ jobs:
       - name: Assemble debug APK
         run: gradle --no-daemon :app:assembleDebug :app:lintDebug
       - name: Prepare APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk RelaySocial-0.3.0-alpha.apk && sha256sum RelaySocial-0.3.0-alpha.apk > SHA256SUMS.txt
+        run: cp app/build/outputs/apk/debug/app-debug.apk RelaySocial-0.4.0-alpha.apk && sha256sum RelaySocial-0.4.0-alpha.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: RelaySocial-Android-APK
           path: |
-            RelaySocial-0.3.0-alpha.apk
+            RelaySocial-0.4.0-alpha.apk
             SHA256SUMS.txt
       - name: Publish prerelease APK
         if: github.ref == 'refs/heads/main'
@@ -45,7 +45,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="alpha-${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "Relay Social 0.3.0 alpha (build ${GITHUB_RUN_NUMBER})" --notes "Android internal testing build. Debug-signed; 13+ alpha with private, accepted-friend messaging. In-app calling requires supported network connectivity. Not a production release." RelaySocial-0.3.0-alpha.apk SHA256SUMS.txt
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "Relay Social 0.4.0 alpha (build ${GITHUB_RUN_NUMBER})" --notes "Android internal testing build. Debug-signed; 13+ alpha with private, accepted-friend messaging. In-app calling requires supported network connectivity. Not a production release." RelaySocial-0.4.0-alpha.apk SHA256SUMS.txt
   screenshots:
     if: ${{ !contains(github.event.head_commit.message, 'Fix Android SDK') }}
     runs-on: ubuntu-latest

@@ -10,12 +10,16 @@ Download the latest **prerelease APK** from [GitHub Releases](https://github.com
 
 These screenshots are rendered by the actual Android app's packaged HTML/CSS/JS client in a phone-sized Chromium viewport using isolated fictional data. They are not AI-generated artwork or Android emulator captures. The screenshot CI job publishes PNGs to the [screenshots](screenshots/) directory.
 
-| Chats | Conversation | Avatar editor |
+| Camera | Inbox | Chat |
 | --- | --- | --- |
-| ![Chat list](screenshots/02-chats.png) | ![Conversation](screenshots/03-conversation.png) | ![Avatar editor](screenshots/06-avatar.png) |
-| ![Login](screenshots/01-login.png) | ![Group chat creation](screenshots/04-group-create.png) | ![Moments](screenshots/05-moments.png) |
+| ![Camera](screenshots/02-camera.png) | ![Inbox](screenshots/03-inbox.png) | ![Chat](screenshots/04-conversation.png) |
+| ![Moments](screenshots/05-moments.png) | ![You](screenshots/06-you.png) | ![Login](screenshots/01-login.png) |
 
 ## Features implemented
+
+- Camera-first home: tap for photo, hold for video. Send **Flicks** (view-once photos/videos) to friends and/or your 24h **Moment**.
+- **Sparks** ⚡: days in a row you and a friend both send Flicks. Moment view counts.
+- Apply `supabase/migrations/202612210006_flicks_sparks.sql` to enable Flicks, Sparks and views (the app falls back to normal photos without it).
 
 - Open 13+ registration with Supabase Auth with real username/password accounts and secure Android Keystore-backed session storage.
 - Exact username friend search, request/accept, private direct conversations and consent-based group chats.
