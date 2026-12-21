@@ -148,7 +148,7 @@ with sync_playwright() as p:
     page.get_by_role('button',name='Gemma AI').click()
     expect(page.locator('.gemma-screen')).to_contain_text('Gemma on Android')
     page.get_by_role('button',name='Back',exact=True).click()
-    page.locator('.hot2.flick').first.click()
+    page.locator('.c2row:has(.stag2.flick) .crow-main').first.click()
     page.wait_for_selector('#message-list .flick-tile')
     page.wait_for_timeout(700)
     assert page.locator('.read-receipt').count()==1, 'Only the latest outgoing message should show a receipt'
@@ -256,7 +256,7 @@ with sync_playwright() as p:
     page.wait_for_timeout(400)
     page.screenshot(path=str(OUT/'10-search.png'))
     page.locator('.person-main').first.click()
-    page.wait_for_selector('.person .hero')
+    page.wait_for_selector('.person .pf-hero')
     page.wait_for_timeout(900)
     page.screenshot(path=str(OUT/'11-profile.png'))
     page.wait_for_timeout(400)
@@ -280,7 +280,7 @@ with sync_playwright() as p:
     page.evaluate("window.scrollTo(0,0)")
     page.wait_for_timeout(400)
     page.screenshot(path=str(OUT/'14-relay-plus.png'))
-    page.locator('.srow[data-action=settings-page][data-id=look]').click()
+    page.locator('.s-row[data-action=settings-page][data-id=look]').click()
     page.wait_for_selector('.look-preview')
     page.wait_for_timeout(400)
     page.screenshot(path=str(OUT/'18-look-and-feel.png'))
@@ -293,7 +293,7 @@ with sync_playwright() as p:
     peer=page.evaluate("""async user=>{window.fixturePeer=await RelayTextCrypto.makeDevice(user);
       const d=window.fixturePeer;return {id:d.id,user_id:d.user_id,public_key:d.public_key,label:'Fixture peer',revoked_at:null}}""",uid(2))
     devices[peer['id']]=peer
-    page.locator('.hot2.flick').first.click()
+    page.locator('.c2row:has(.stag2.flick) .crow-main').first.click()
     page.wait_for_selector('#message-input')
     assert page.locator('.text-security-bar').count()==0
     page.locator('#message-input').fill('fixture encrypted hello')
