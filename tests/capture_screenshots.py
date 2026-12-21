@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import datetime, timedelta, timezone
 import json, os
 from urllib.parse import urlparse, parse_qs
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 import io
 from PIL import Image, ImageDraw, ImageFilter
 def scene_png():
@@ -248,7 +248,7 @@ with sync_playwright() as p:
     page.wait_for_selector('.text-security-bar')
     page.locator('#message-input').fill('fixture encrypted hello')
     page.locator('#message-form button[type=submit]').click()
-    page.wait_for_function("document.querySelector('#message-list')?.textContent.includes('fixture encrypted hello')",timeout=20000)
+    expect(page.locator("#message-list")).to_contain_text("fixture encrypted hello",timeout=20000)
     sent=next(m for m in reversed(messages) if m.get('e2ee'))
     assert sent['body']=='Encrypted message' and 'fixture encrypted hello' not in json.dumps(sent)
     sender=devices[sent['e2ee_sender']]
