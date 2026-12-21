@@ -100,6 +100,12 @@ public final class MainActivity extends Activity {
         WebSettings s=web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
+        s.setSupportZoom(false);
+        s.setBuiltInZoomControls(false);
+        s.setDisplayZoomControls(false);
+        web.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);
+        web.setVerticalScrollBarEnabled(false);
+        web.setHorizontalScrollBarEnabled(false);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(true);
         s.setJavaScriptCanOpenWindowsAutomatically(false);
@@ -166,7 +172,7 @@ public final class MainActivity extends Activity {
         web.loadUrl(APP_URL);
     }
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);handleCallIntent(intent);}
-    @Override protected void onResume(){super.onResume();isVisible=true;askNextCallPermission();RingService.ensure(this);if(pageReady)Updater.check(this,false,this::runJs);if(Updater.awaitingPermission){Updater.awaitingPermission=false;runJs("window.RelayUpdatePermission&&window.RelayUpdatePermission("+Updater.canInstall(this)+")");}}
+    @Override protected void onResume(){super.onResume();isVisible=true;RingService.dismissForegroundAlerts(this);askNextCallPermission();RingService.ensure(this);if(pageReady)Updater.check(this,false,this::runJs);if(Updater.awaitingPermission){Updater.awaitingPermission=false;runJs("window.RelayUpdatePermission&&window.RelayUpdatePermission("+Updater.canInstall(this)+")");}}
     @Override protected void onPause(){isVisible=false;super.onPause();}
     private void handleCallIntent(Intent i){
         if(i==null)return;
@@ -285,6 +291,14 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void setCanGoBack(boolean canGoBack,boolean motion){runOnUiThread(()->setPredictiveBack(canGoBack,motion));}
         @JavascriptInterface public boolean saveSession(String value){boolean ok=SessionStore.save(MainActivity.this,value);if(ok)runOnUiThread(()->{askNextCallPermission();RingService.ensure(MainActivity.this);});return ok;}
         @JavascriptInterface public String loadSession(){return SessionStore.load(MainActivity.this);}
+        @JavascriptInterface public void refreshSession(String requestId,String expectedToken){
+            if(requestId==null||!requestId.matches("[0-9a-fA-F-]{36}")||expectedToken==null||expectedToken.length()>20000)return;
+            new Thread(()->{
+                String status="retry";try{status=SessionStore.refreshExpected(MainActivity.this,expectedToken);}catch(Exception ignored){}
+                final String js="window.RelayRefreshResult&&window.RelayRefreshResult("+JSONObject.quote(requestId)+","+JSONObject.quote(status)+")";
+                runOnUiThread(()->{if(web!=null)web.evaluateJavascript(js,null);});
+            },"relay-refresh").start();
+        }
         @JavascriptInterface public void clearSession(){SessionStore.clear(MainActivity.this);RingService.send(MainActivity.this,RingService.ACTION_STOP,null);}
         @JavascriptInterface public void callActive(String json){CallService.start(MainActivity.this,json);RingService.send(MainActivity.this,RingService.ACTION_DISMISS,null);}
         @JavascriptInterface public void haptic(String kind){runOnUiThread(()->MainActivity.this.haptic(kind));}

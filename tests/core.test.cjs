@@ -37,3 +37,30 @@ test('digital zoom crops the same centered area as the preview',()=>{
  assert.deepEqual(C.coverCrop(720,1280,9,16,4),{x:270,y:480,w:180,h:320});
  assert.deepEqual(C.coverCrop(720,1280,9,16,8),C.coverCrop(720,1280,9,16,4));
 });
+
+test("web login persists when the browser or home-screen app is reopened and signout removes it",async()=>{
+ const data=new Map(),temp=new Map();
+ const store=m=>({getItem:k=>m.get(k)||null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)});
+ const oldLocal=global.localStorage, oldSession=global.sessionStorage;
+ Object.defineProperty(global,"localStorage",{configurable:true,value:store(data)});Object.defineProperty(global,"sessionStorage",{configurable:true,value:store(temp)});
+ try{
+  const api=new C.Api(config,async()=>new Response(JSON.stringify(session),{status:200}));
+  await api.login("relay_friend","fixture-password");
+  assert(data.has("relay-session"));assert(!temp.has("relay-session"));
+  const reopened=new C.Api(config,()=>assert.fail("No login request expected"));assert.equal(reopened.restore().user.id,uid);
+  reopened.clear();assert.equal(new C.Api(config).restore(),null);
+  temp.set("relay-session",JSON.stringify(session));assert.equal(new C.Api(config).restore().user.id,uid);assert(data.has("relay-session"));assert(!temp.has("relay-session"));
+ }finally{Object.defineProperty(global,"localStorage",{configurable:true,value:oldLocal});Object.defineProperty(global,"sessionStorage",{configurable:true,value:oldSession});}
+});
+test("refresh network and server failures do not sign out a user",async()=>{
+ const api=new C.Api(config,async()=>new Response(JSON.stringify({message:"Temporary upstream failure"}),{status:503}));
+ api.session={...session,expires_at:1};await assert.rejects(api.refresh(),/Temporary/);assert.equal(api.session.refresh_token,"refresh-token");
+});
+test("a definitively revoked refresh token clears the session",async()=>{
+ const api=new C.Api(config,async()=>new Response(JSON.stringify({error_code:"refresh_token_not_found",message:"Invalid Refresh Token"}),{status:400}));
+ api.session={...session,expires_at:1};await assert.rejects(api.refresh(),/Invalid Refresh Token/);assert.equal(api.session,null);
+});
+test("concurrent refresh callers share the refresh operation",async()=>{
+ let calls=0;const api=new C.Api(config,async()=>{calls++;await new Promise(r=>setTimeout(r,20));return new Response(JSON.stringify({...session,access_token:"new",refresh_token:"rotated"}),{status:200});});
+ api.session={...session,expires_at:1};await Promise.all([api.refresh(),api.refresh(),api.refresh()]);assert.equal(calls,1);assert.equal(api.session.refresh_token,"rotated");
+});

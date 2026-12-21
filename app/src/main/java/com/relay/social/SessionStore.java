@@ -63,7 +63,7 @@ final class SessionStore {
                 Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
                 cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)));
                 return new String(cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), StandardCharsets.UTF_8);
-            } catch (Exception e) { clear(c); return ""; }
+            } catch (Exception e) { return ""; }
         }
     }
 
@@ -120,23 +120,48 @@ final class SessionStore {
         return new Response(code, text);
     }
 
-    /** Valid access token, refreshing (and saving for the WebView) when close to expiry. Null when signed out. */
+    private static boolean invalidRefresh(Response r) {
+        if (r.code != 400 && r.code != 401 && r.code != 403) return false;
+        try {
+            JSONObject j = new JSONObject(r.body);
+            String code = j.optString("error_code", j.optString("error"));
+            return code.matches("refresh_token_not_found|refresh_token_already_used|session_not_found|session_expired|invalid_grant|user_banned|user_not_found")
+                    || j.optString("msg").toLowerCase(java.util.Locale.ROOT).contains("invalid refresh token");
+        } catch (Exception e) { return false; }
+    }
+
+    /** Serialize refreshes by the exact access token used by the caller.
+     * The background service and WebView must never reuse an already rotated refresh token. */
+    static String refreshExpected(Context c, String expected) throws Exception {
+        config(c);
+        synchronized (LOCK) {
+            JSONObject s = session(c);
+            if (s == null || s.optString("refresh_token").isEmpty()) return "invalid";
+            if (!s.optString("access_token").equals(expected)) return "ok";
+            Response r = raw("POST", "/auth/v1/token?grant_type=refresh_token", null,
+                    new JSONObject().put("refresh_token", s.getString("refresh_token")).toString());
+            if (invalidRefresh(r)) return "invalid";
+            if (r.code >= 300) return "retry";
+            JSONObject n = new JSONObject(r.body);
+            if (n.optString("access_token").isEmpty() || n.optString("refresh_token").isEmpty()
+                    || n.optJSONObject("user") == null || s.optJSONObject("user") == null
+                    || !n.optJSONObject("user").optString("id").equals(s.optJSONObject("user").optString("id"))) return "retry";
+            if (!n.has("expires_at")) n.put("expires_at", System.currentTimeMillis() / 1000 + n.optLong("expires_in", 3600));
+            return save(c, n.toString()) ? "ok" : "retry";
+        }
+    }
+
+    /** Valid access token; refresh only if near expiry. */
     static String token(Context c, boolean force) throws Exception {
         config(c);
         synchronized (LOCK) {
             JSONObject s = session(c);
             if (s == null || s.optString("access_token").isEmpty()) return null;
-            long exp = s.optLong("expires_at", 0);
-            if (!force && exp * 1000 > System.currentTimeMillis() + 60000) return s.getString("access_token");
-            String rt = s.optString("refresh_token");
-            if (rt.isEmpty()) return null;
-            Response r = raw("POST", "/auth/v1/token?grant_type=refresh_token", null, new JSONObject().put("refresh_token", rt).toString());
-            if (r.code == 400 || r.code == 401) return null;
-            if (r.code >= 300) throw new IllegalStateException("refresh " + r.code);
-            JSONObject n = new JSONObject(r.body);
-            if (!n.has("expires_at")) n.put("expires_at", System.currentTimeMillis() / 1000 + n.optLong("expires_in", 3600));
-            save(c, n.toString());
-            return n.getString("access_token");
+            if (!force && s.optLong("expires_at", 0)*1000 > System.currentTimeMillis() + 60000) return s.getString("access_token");
+            String status = refreshExpected(c, s.getString("access_token"));
+            if ("invalid".equals(status)) return null;
+            if (!"ok".equals(status)) throw new IllegalStateException("refresh unavailable");
+            JSONObject latest = session(c); return latest == null ? null : latest.optString("access_token", null);
         }
     }
 
@@ -146,7 +171,8 @@ final class SessionStore {
         if (t == null) return null;
         Response r = raw(method, path, t, body);
         if (r.code == 401) {
-            t = token(c, true);
+            if (!"ok".equals(refreshExpected(c,t))) return null;
+            JSONObject latest = session(c); t = latest == null ? null : latest.optString("access_token",null);
             if (t == null) return null;
             r = raw(method, path, t, body);
         }

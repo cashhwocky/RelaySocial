@@ -22,5 +22,5 @@ self.addEventListener("notificationclick",event=>{
 self.addEventListener("push",event=>{
  let data={};try{data=event.data?.json()||{}}catch{}
  if(!["message","typing"].includes(data.type)||!/^[a-f0-9-]{36}$/.test(data.conversation||""))return;
- event.waitUntil(self.registration.showNotification("Relay Social",{body:data.type==="typing"?"A friend is typing…":"New chat message",tag:"relay-"+data.type+"-"+data.conversation,icon:"/icon-192.png",badge:"/icon-192.png",data:{conversation:data.conversation}}));
+ event.waitUntil((async()=>{const windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});if(windows.some(w=>w.visibilityState==="visible"))return;await self.registration.showNotification("Relay Social",{body:data.type==="typing"?"A friend is typing…":"New chat message",tag:"relay-"+data.type+"-"+data.conversation,icon:"/icon-192.png",badge:"/icon-192.png",data:{conversation:data.conversation}});})());
 });

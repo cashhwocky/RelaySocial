@@ -968,3 +968,18 @@ html[data-dock=bubbles] .dock .tab{background:#1f1f24f7}
 .floater,.auth-panel form .field{background:#ffffff1f}
 html[data-style=glass] .sgroup,html[data-style=glass] .s-profile,html[data-style=glass] .c2list,html[data-style=glass] .pf-stats,html[data-style=glass] .stats>span{background:linear-gradient(180deg,#2a2833e6,#1a1922e6)}
 .tool-rail{background:#000000a6}
+
+/* Installed Relay behaves like an app: no viewport bounce, browser zoom, or accidental selection of chrome.
+   Preserve native scrolling, input selection, and larger text preferences. */
+html{ -webkit-text-size-adjust:100%;text-size-adjust:100% }
+html.installed-app,html.installed-app body{overscroll-behavior:none;touch-action:pan-x pan-y}
+html.installed-app button,html.installed-app .tabbar,html.installed-app .topbar,html.installed-app .chat-head3{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+html.installed-app input,html.installed-app textarea,html.installed-app select{font-size:max(16px,1em)}
+html.installed-app .camera-preview{touch-action:none}
+html.installed-app .content,html.installed-app .message-list{overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+html.installed-app .content::-webkit-scrollbar,html.installed-app .message-list::-webkit-scrollbar{display:none}
+html.installed-app button:not(:disabled):active{filter:brightness(.86)}
+
+.mod-row{flex-wrap:wrap}
+.mod-row .grow{min-width:125px}
+.mod-row .btn{white-space:nowrap}

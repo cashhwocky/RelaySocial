@@ -56,6 +56,13 @@ public final class RingService extends Service {
     private Ringtone ringtone;
     private Vibrator vibrator;
 
+    static void dismissForegroundAlerts(Context c){
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
+        for(android.service.notification.StatusBarNotification n:nm.getActiveNotifications()){
+            if(n.getId()==ID_CHAT||n.getId()==ID_TYPING)nm.cancel(n.getTag(),n.getId());
+        }
+    }
+
     static boolean ringerEnabled(Context c) { return SessionStore.settings(c).getBoolean("ring_in_background", true); }
     static boolean chatEnabled(Context c) { return SessionStore.settings(c).getBoolean("chat_notifications", true); }
     static boolean typingEnabled(Context c) { return SessionStore.settings(c).getBoolean("typing_notifications", true); }
@@ -243,7 +250,9 @@ public final class RingService extends Service {
                         .setCategory(Notification.CATEGORY_STATUS).setOnlyAlertOnce(true)
                         .setTimeoutAfter(12000).setVisibility(Notification.VISIBILITY_PRIVATE)
                         .setPublicVersion(publicNotice).build();
+                if(MainActivity.isVisible)continue;
                 nm.notify("relay-typing-" + cid, ID_TYPING, n);
+                if(MainActivity.isVisible)nm.cancel("relay-typing-" + cid,ID_TYPING);
                 postedTyping.add(cid);
             }
             for (String id : new HashSet<>(postedTyping)) if (!live.contains(id) || MainActivity.isVisible) {
@@ -296,7 +305,9 @@ public final class RingService extends Service {
                         .setContentIntent(pi).setAutoCancel(true).setCategory(Notification.CATEGORY_MESSAGE)
                         .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNotice)
                         .setNumber(count).build();
+                if(MainActivity.isVisible)continue;
                 nm.notify("relay-chat-" + cid, ID_CHAT, n);
+                if(MainActivity.isVisible)nm.cancel("relay-chat-" + cid,ID_CHAT);
                 postedChats.add(cid);
             }
             for (String id : new HashSet<>(postedChats)) if (!live.contains(id) || MainActivity.isVisible) {

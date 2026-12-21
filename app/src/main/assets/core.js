@@ -35,21 +35,24 @@ class Api {
  constructor(config,transport=global.fetch.bind(global)){
   this.url=config.url.replace(/\/$/,"");this.key=config.publishableKey;this.transport=transport;this.session=null;this.refreshing=null;this.media=new Map();
  }
- persist(){
-  try{const data=JSON.stringify(this.session);if(global.RelayNative){if(!global.RelayNative.saveSession(data))console.warn("Session could not be saved");}else global.sessionStorage?.setItem("relay-session",data);}catch{}
+ readPersisted(){
+  try{let raw;if(global.RelayNative){raw=global.RelayNative.loadSession();}else{try{raw=global.localStorage?.getItem("relay-session");}catch{}if(!raw)raw=global.sessionStorage?.getItem("relay-session");}const n=raw?JSON.parse(raw):null;return n?.access_token&&n?.refresh_token&&validUUID(n.user?.id)?n:null;}catch{return null;}
  }
- restore(){try{let raw=global.RelayNative?.loadSession()||global.sessionStorage?.getItem("relay-session");const s=raw?JSON.parse(raw):null;if(s?.access_token&&s?.refresh_token&&s?.user?.id&&validUUID(s.user.id))this.session=s;}catch{}return this.session;}
- clear(){this.session=null;try{global.RelayNative?.clearSession();global.sessionStorage?.removeItem("relay-session");}catch{}this.clearMedia();}
+ persist(){
+  try{const data=JSON.stringify(this.session);if(global.RelayNative){if(!global.RelayNative.saveSession(data))console.warn("Session could not be saved");}else{try{global.localStorage.setItem("relay-session",data);global.sessionStorage?.removeItem("relay-session");}catch{global.sessionStorage?.setItem("relay-session",data);}}}catch{}
+ }
+ restore(){const n=this.readPersisted();if(n){this.session=n;if(!global.RelayNative)this.persist();}return this.session;}
+ clear(){this.session=null;try{global.RelayNative?.clearSession();global.localStorage?.removeItem("relay-session");global.sessionStorage?.removeItem("relay-session");}catch{}this.clearMedia();}
  clearMedia(){for(const x of this.media.values())if(typeof x==="string")URL.revokeObjectURL(x);this.media.clear();}
- async http(path,{method="GET",body,headers={},auth=true,binary=false,retry=true}={}){
+ async http(path,{method="GET",body,headers={},auth=true,binary=false,retry=true,keepalive=false}={}){
   if(auth&&this.session&&path!=="/auth/v1/token?grant_type=refresh_token"&&this.session.expires_at&&this.session.expires_at*1000<Date.now()+30000)await this.refresh();
   const h={apikey:this.key,...headers};
   if(auth&&this.session)h.Authorization="Bearer "+this.session.access_token;
   if(body!==undefined&&!binary){h["Content-Type"]="application/json";body=JSON.stringify(body);}
   let res;
-  try{res=await this.transport(this.url+path,{method,headers:h,body,cache:"no-store"});}catch(e){throw new Error("Can't connect to Relay. Check your connection.");}
+  try{res=await this.transport(this.url+path,{method,headers:h,body,cache:"no-store",keepalive});}catch(e){throw new Error("Can't connect to Relay. Check your connection.");}
   if(res.status===401&&auth&&this.session&&retry){await this.refresh();return this.http(path,{method,body:binary?body:body===undefined?undefined:JSON.parse(body),headers,auth,binary,retry:false});}
-  if(!res.ok){let err;try{err=await res.json();}catch{}throw new Error(err?.error_description||err?.message||err?.error||"Request failed ("+res.status+")");}
+  if(!res.ok){let err;try{err=await res.json();}catch{}const e=new Error(err?.error_description||err?.message||err?.error||"Request failed ("+res.status+")");e.status=res.status;e.code=err?.error_code||err?.code||err?.error;throw e;}
   if(binary&&method==="GET")return res.blob();
   if(res.status===204)return null;
   const txt=await res.text();if(!txt)return null;try{return JSON.parse(txt);}catch{return txt;}
@@ -64,10 +67,26 @@ class Api {
  async refresh(){
   if(this.refreshing)return this.refreshing;
   if(!this.session?.refresh_token)throw new Error("Sign in again.");
-  // The Android call service may have refreshed the shared session in the background; adopt it instead of reusing a spent refresh token.
-  try{const raw=global.RelayNative?.loadSession?.();const n=raw?JSON.parse(raw):null;if(n?.refresh_token&&n.user?.id===this.session.user?.id&&n.refresh_token!==this.session.refresh_token){this.session=n;if(n.expires_at&&n.expires_at*1000>Date.now()+30000)return n;}}catch{}
-  const token=this.session.refresh_token,oldId=this.session.user?.id;
-  this.refreshing=(async()=>{try{const s=await this.http("/auth/v1/token?grant_type=refresh_token",{method:"POST",auth:false,body:{refresh_token:token},retry:false});if(!s?.access_token||!s?.user?.id)throw new Error("Session expired");if(this.session?.user?.id!==oldId)throw new Error("Session changed");this.session={...s,expires_at:s.expires_at||Math.floor(Date.now()/1000)+s.expires_in};this.persist();return this.session;}catch(e){if(!String(e.message).includes("connect"))this.clear();throw e;}finally{this.refreshing=null;}})();return this.refreshing;
+  const oldId=this.session.user.id,oldToken=this.session.access_token;
+  const invalid=e=>[400,401,403].includes(e.status)&&(/^(refresh_token_not_found|refresh_token_already_used|session_not_found|session_expired|invalid_grant|user_banned|user_not_found)$/.test(e.code||"")||/invalid refresh token|refresh token not found|refresh token already used/i.test(e.message));
+  const adopt=()=>{const n=this.readPersisted();if(n?.user?.id===oldId&&n.access_token!==oldToken){this.session=n;return n;}return null;};
+  const run=async()=>{
+   if(this.session?.user?.id!==oldId)throw new Error("Session changed");
+   const newer=adopt();if(newer?.expires_at*1000>Date.now()+30000)return newer;
+   if(global.RelayNative?.refreshSession){
+    const result=await new Promise((resolve,reject)=>{const id=global.crypto.randomUUID(),map=global.__relayRefreshCallbacks||(global.__relayRefreshCallbacks=new Map());global.RelayRefreshResult=(key,status)=>{const cb=map.get(key);if(cb){map.delete(key);cb(status);}};const timer=setTimeout(()=>{map.delete(id);reject(new Error("Relay connection timed out. Retry."));},30000);map.set(id,status=>{clearTimeout(timer);resolve(status);});global.RelayNative.refreshSession(id,this.session.access_token);});
+    if(this.session?.user?.id!==oldId)throw new Error("Session changed");
+    if(result==="ok"){const n=this.readPersisted();if(n?.user?.id===oldId){this.session=n;return n;}}
+    if(result==="invalid"){const n=adopt();if(n)return n;this.clear();throw new Error("Sign in again.");}
+    throw new Error("Could not refresh Relay. Retry when connected.");
+   }
+   const token=this.session.refresh_token;
+   try{const n=await this.http("/auth/v1/token?grant_type=refresh_token",{method:"POST",auth:false,body:{refresh_token:token},retry:false});
+    if(!n?.access_token||!n?.refresh_token||n.user?.id!==oldId||this.session?.user?.id!==oldId)throw new Error("Session changed");
+    this.session={...n,expires_at:n.expires_at||Math.floor(Date.now()/1000)+n.expires_in};this.persist();return this.session;
+   }catch(e){if(this.session?.user?.id===oldId){const n=adopt();if(n)return n;if(invalid(e))this.clear();}throw e;}
+  };
+  this.refreshing=(async()=>{try{return await (!global.RelayNative&&global.navigator?.locks?global.navigator.locks.request("relay-auth-refresh",run):run());}finally{this.refreshing=null;}})();return this.refreshing;
  }
  async oauthUrl(provider,redirect){
   const bytes=new Uint8Array(32);global.crypto.getRandomValues(bytes);
@@ -163,7 +182,7 @@ var RelayTextCrypto = (() => {
     setLocal: () => setLocal
   });
 
-  // node_modules/@hpke/common/esm/src/errors.js
+  // ../../relay-v18-work/security/node_modules/@hpke/common/esm/src/errors.js
   var HpkeError = class extends Error {
     constructor(e) {
       let message;
@@ -201,7 +220,7 @@ var RelayTextCrypto = (() => {
   var NotSupportedError = class extends HpkeError {
   };
 
-  // node_modules/@hpke/common/esm/_dnt.shims.js
+  // ../../relay-v18-work/security/node_modules/@hpke/common/esm/_dnt.shims.js
   var dntGlobals = {};
   var dntGlobalThis = createMergeProxy(globalThis, dntGlobals);
   function createMergeProxy(baseObj, extObj) {
@@ -258,7 +277,7 @@ var RelayTextCrypto = (() => {
     });
   }
 
-  // node_modules/@hpke/common/esm/src/algorithm.js
+  // ../../relay-v18-work/security/node_modules/@hpke/common/esm/src/algorithm.js
   async function loadSubtleCrypto() {
     if (dntGlobalThis !== void 0 && globalThis.crypto !== void 0) {
       return globalThis.crypto.subtle;
@@ -287,13 +306,13 @@ var RelayTextCrypto = (() => {
     }
   };
 
-  // node_modules/@hpke/common/esm/src/consts.js
+  // ../../relay-v18-work/security/node_modules/@hpke/common/esm/src/consts.js
   var INPUT_LENGTH_LIMIT = 8192;
   var INFO_LENGTH_LIMIT = 268435456;
   var MINIMUM_PSK_LENGTH = 32;
   var EMPTY = /* @__PURE__ */ new Uint8Array(0);
 
-  // node_modules/@hpke/common/esm/src/interfaces/kemInterface.js
+  // ../../relay-v18-work/security/node_modules/@hpke/common/esm/src/interfaces/kemInterface.js
   var SUITE_ID_HEADER_KEM = /* @__PURE__ */ new Uint8Array([
     75,
     69,
@@ -302,7 +321,7 @@ var RelayTextCrypto = (() => {
     0
   ]);
 
-  // node_modules/@hpke/common/esm/src/utils/misc.js
+  // ../../relay-v18-work/security/node_modules/@hpke/common/esm/src/utils/misc.js
   var isCryptoKeyPair = (x) => typeof x === "object" && x !== null && typeof x.privateKey === "object" && typeof x.publicKey === "object";
   function i2Osp(n, w) {
     if (w <= 0) {
@@ -350,7 +369,7 @@ var RelayTextCrypto = (() => {
     return buf;
   }
 
-  // node_modules/@hpke/common/esm/src/kdfs/hkdf.js
+  // ../../relay-v18-work/security/node_modules/@hpke/common/esm/src/kdfs/hkdf.js
   var HPKE_VERSION = /* @__PURE__ */ new Uint8Array([
     72,
     80,
@@ -525,7 +544,7 @@ var RelayTextCrypto = (() => {
     }
   };
 
-  // node_modules/@hpke/common/esm/src/kems/dhkem.js
+  // ../../relay-v18-work/security/node_modules/@hpke/common/esm/src/kems/dhkem.js
   var LABEL_EAE_PRK = /* @__PURE__ */ new Uint8Array([
     101,
     97,
@@ -708,7 +727,7 @@ var RelayTextCrypto = (() => {
     }
   };
 
-  // node_modules/@hpke/common/esm/src/interfaces/dhkemPrimitives.js
+  // ../../relay-v18-work/security/node_modules/@hpke/common/esm/src/interfaces/dhkemPrimitives.js
   var KEM_USAGES = ["deriveBits"];
   var LABEL_DKP_PRK = /* @__PURE__ */ new Uint8Array([
     100,
@@ -720,7 +739,7 @@ var RelayTextCrypto = (() => {
     107
   ]);
 
-  // node_modules/@hpke/common/esm/src/kems/dhkemPrimitives/ecDhkemPrimitives.js
+  // ../../relay-v18-work/security/node_modules/@hpke/common/esm/src/kems/dhkemPrimitives/ecDhkemPrimitives.js
   var LABEL_CANDIDATE = /* @__PURE__ */ new Uint8Array([
     99,
     97,
@@ -999,10 +1018,10 @@ var RelayTextCrypto = (() => {
     }
   };
 
-  // node_modules/@hpke/common/esm/src/interfaces/aeadEncryptionContext.js
+  // ../../relay-v18-work/security/node_modules/@hpke/common/esm/src/interfaces/aeadEncryptionContext.js
   var AEAD_USAGES = ["encrypt", "decrypt"];
 
-  // node_modules/@hpke/core/esm/src/aeads/aesGcm.js
+  // ../../relay-v18-work/security/node_modules/@hpke/core/esm/src/aeads/aesGcm.js
   var AesGcmContext = class extends NativeAlgorithm {
     constructor(key) {
       super();
@@ -1086,7 +1105,7 @@ var RelayTextCrypto = (() => {
     }
   };
 
-  // node_modules/@hpke/core/esm/src/exporterContext.js
+  // ../../relay-v18-work/security/node_modules/@hpke/core/esm/src/exporterContext.js
   var LABEL_SEC = new Uint8Array([115, 101, 99]);
   var ExporterContextImpl = class {
     constructor(kdf, exporterSecret) {
@@ -1138,7 +1157,7 @@ var RelayTextCrypto = (() => {
     }
   };
 
-  // node_modules/@hpke/core/esm/src/encryptionContext.js
+  // ../../relay-v18-work/security/node_modules/@hpke/core/esm/src/encryptionContext.js
   var EncryptionContextImpl = class extends ExporterContextImpl {
     constructor(kdf, params) {
       super(kdf, params.exporterSecret);
@@ -1167,7 +1186,7 @@ var RelayTextCrypto = (() => {
     }
   };
 
-  // node_modules/@hpke/core/esm/src/mutex.js
+  // ../../relay-v18-work/security/node_modules/@hpke/core/esm/src/mutex.js
   var __classPrivateFieldGet = function(receiver, state, kind, f) {
     if (kind === "a" && !f) throw new TypeError("Private accessor was defined without a getter");
     if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver)) throw new TypeError("Cannot read private member from an object whose class did not declare it");
@@ -1197,7 +1216,7 @@ var RelayTextCrypto = (() => {
   };
   _Mutex_locked = /* @__PURE__ */ new WeakMap();
 
-  // node_modules/@hpke/core/esm/src/recipientContext.js
+  // ../../relay-v18-work/security/node_modules/@hpke/core/esm/src/recipientContext.js
   var __classPrivateFieldGet2 = function(receiver, state, kind, f) {
     if (kind === "a" && !f) throw new TypeError("Private accessor was defined without a getter");
     if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver)) throw new TypeError("Cannot read private member from an object whose class did not declare it");
@@ -1232,7 +1251,7 @@ var RelayTextCrypto = (() => {
   };
   _RecipientContextImpl_mutex = /* @__PURE__ */ new WeakMap();
 
-  // node_modules/@hpke/core/esm/src/senderContext.js
+  // ../../relay-v18-work/security/node_modules/@hpke/core/esm/src/senderContext.js
   var __classPrivateFieldGet3 = function(receiver, state, kind, f) {
     if (kind === "a" && !f) throw new TypeError("Private accessor was defined without a getter");
     if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver)) throw new TypeError("Cannot read private member from an object whose class did not declare it");
@@ -1274,14 +1293,14 @@ var RelayTextCrypto = (() => {
   };
   _SenderContextImpl_mutex = /* @__PURE__ */ new WeakMap();
 
-  // node_modules/@hpke/core/esm/src/utils.js
+  // ../../relay-v18-work/security/node_modules/@hpke/core/esm/src/utils.js
   function checkAuthSupport(kem) {
     if ("auth" in kem && kem.auth === false) {
       throw new NotSupportedError("Auth and AuthPSK modes are not supported by this KEM");
     }
   }
 
-  // node_modules/@hpke/core/esm/src/cipherSuiteNative.js
+  // ../../relay-v18-work/security/node_modules/@hpke/core/esm/src/cipherSuiteNative.js
   var LABEL_BASE_NONCE = new Uint8Array([
     98,
     97,
@@ -1549,7 +1568,7 @@ var RelayTextCrypto = (() => {
     }
   };
 
-  // node_modules/@hpke/core/esm/src/kems/dhkemNative.js
+  // ../../relay-v18-work/security/node_modules/@hpke/core/esm/src/kems/dhkemNative.js
   var DhkemP256HkdfSha256Native = class extends Dhkem {
     constructor() {
       const kdf = new HkdfSha256Native();
@@ -1588,7 +1607,7 @@ var RelayTextCrypto = (() => {
     }
   };
 
-  // node_modules/@hpke/core/esm/src/native.js
+  // ../../relay-v18-work/security/node_modules/@hpke/core/esm/src/native.js
   var CipherSuite = class extends CipherSuiteNative {
   };
   var DhkemP256HkdfSha256 = class extends DhkemP256HkdfSha256Native {
