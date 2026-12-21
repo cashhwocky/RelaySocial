@@ -14,15 +14,15 @@ Download the latest **prerelease APK** from [GitHub Releases](https://github.com
 
 These screenshots are rendered by the actual Android app's packaged HTML/CSS/JS client in a phone-sized Chromium viewport using isolated fictional data. They are not AI-generated artwork or Android emulator captures. The screenshot CI job publishes PNGs to the [screenshots](screenshots/) directory.
 
-| Camera | Send a Flick | Inbox | Chat |
+| Sign in | Chats | Chat | Opening a Flick |
 | --- | --- | --- | --- |
-| ![Camera](screenshots/02-camera.png) | ![Send a Flick](screenshots/03-send-flick.png) | ![Inbox](screenshots/04-inbox.png) | ![Chat](screenshots/05-chat.png) |
-| **Viewing a Flick** | **Moments** | **You** | **Sign in** |
-| ![Flick viewer](screenshots/06-flick-viewer.png) | ![Moments](screenshots/07-moments.png) | ![You](screenshots/08-you.png) | ![Sign in](screenshots/01-login.png) |
+| ![Sign in](screenshots/01-login.png) | ![Chats](screenshots/02-chats.png) | ![Chat](screenshots/03-chat.png) | ![Flick](screenshots/04-flick-viewer.png) |
+| **Camera** | **Send a Flick** | **Moments** | **You** |
+| ![Camera](screenshots/05-camera.png) | ![Send](screenshots/06-send-flick.png) | ![Moments](screenshots/07-moments.png) | ![You](screenshots/08-you.png) |
 
 ## Features implemented
 
-- Camera-first home: tap for photo, hold for video. Send **Flicks** (view-once photos/videos) to friends and/or your 24h **Moment**.
+- Opens on Chats, edge-to-edge with haptics. Camera: tap for photo, hold for video. Send **Flicks** (view-once photos/videos) to friends and/or your 24h **Moment**.
 - **Sparks** ⚡: days in a row you and a friend both send Flicks. Moment view counts.
 - Apply `supabase/migrations/202612210006_flicks_sparks.sql` to enable Flicks, Sparks and views (the app falls back to normal photos without it).
 
