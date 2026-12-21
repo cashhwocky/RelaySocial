@@ -45,7 +45,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="alpha-${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "Relay Social 0.4.0 alpha (build ${GITHUB_RUN_NUMBER})" --notes "Android internal testing build. Debug-signed; 13+ alpha with private, accepted-friend messaging. In-app calling requires supported network connectivity. Not a production release." RelaySocial-0.4.0-alpha.apk SHA256SUMS.txt
+          gh release create "$tag" --target "$GITHUB_SHA" --latest --title "Relay Social 0.4.0 alpha (build ${GITHUB_RUN_NUMBER})" --notes "Android build. Debug-signed; 13+ alpha with private, accepted-friend messaging. In-app calling requires supported network connectivity. Not a production release." RelaySocial-0.4.0-alpha.apk SHA256SUMS.txt
   screenshots:
     if: ${{ !contains(github.event.head_commit.message, 'Fix Android SDK') }}
     runs-on: ubuntu-latest
