@@ -20,7 +20,7 @@ These screenshots are rendered by the actual Android app's packaged HTML/CSS/JS 
 - Open 13+ registration with Supabase Auth with real username/password accounts and secure Android Keystore-backed session storage.
 - Exact username friend search, request/accept, private direct conversations and consent-based group chats.
 - Text, photos, short videos, voice notes and camera capture.
-- Foreground voice and video calls, including small group calls using WebRTC and database signaling.
+- Voice and video calls (including small groups) over WebRTC. On Android, calls show as real system calls (call chip, CallStyle notification with hang-up), keep going when you leave the app, and ring with a full-screen incoming-call screen even when Relay is closed.
 - Private friend-only posts, 24-hour moments, likes and comments.
 - Original customizable cartoon avatars: hairstyles, colors, outfits, backgrounds, accessories and expressions.
 - Blocking, reporting, private storage and server-enforced row-level access control.
@@ -60,7 +60,9 @@ The dedicated RelaySocial Supabase project is configured via a public publishabl
 
 ## Alpha limitations
 
-- Call signaling is implemented; STUN-only peer connections may fail on restrictive carrier/Wi-Fi NATs. Reliable calling across all networks needs authenticated TURN and two-device testing. Calls are foreground-only; no OS-level push notifications or background incoming calls.
+- STUN-only peer connections may fail on restrictive carrier/Wi-Fi NATs; reliable calling across all networks needs a TURN server.
+- Android background ringing uses a quiet always-on listener (no push server), checking for calls every few seconds. Turn it off in Settings → Calls. Apply `supabase/migrations/202612210005_calls_v2.sql` for the call fixes.
+- iPhone web app: no system call UI or ringing when closed (iOS doesn't allow it for web apps); calls survive brief app switches but iOS may pause them.
 - No email password recovery; use a password manager. Accounts are created via the invite function using an internal email identifier, not a user-supplied email.
 - HTTPS and RLS protect access; messages are **not end-to-end encrypted**. Moment expiry hides content from the feed rather than guaranteeing immediate physical deletion, and no anti-screenshot promise is made.
 - Reports are recorded privately in a moderation queue; this is not a staffed production moderation service.

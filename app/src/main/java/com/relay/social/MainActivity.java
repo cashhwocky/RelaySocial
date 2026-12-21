@@ -3,15 +3,16 @@ package com.relay.social;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.security.keystore.KeyGenParameterSpec;
-import android.security.keystore.KeyProperties;
-import android.util.Base64;
+import android.os.PowerManager;
+import android.app.NotificationManager;
+import android.provider.Settings;
+import java.lang.ref.WeakReference;
+import org.json.JSONObject;
 import android.view.WindowInsets;
 import android.view.Window;
 import android.webkit.JavascriptInterface;
@@ -27,18 +28,15 @@ import android.widget.FrameLayout;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.security.KeyStore;
 import java.util.ArrayList;
 import java.util.List;
-import javax.crypto.Cipher;
-import javax.crypto.KeyGenerator;
-import javax.crypto.SecretKey;
-import javax.crypto.spec.GCMParameterSpec;
 
 public final class MainActivity extends Activity {
     private static final String APP_HOST="appassets.androidplatform.net";
     private static final String APP_URL="https://"+APP_HOST+"/assets/index.html";
-    private static final int MEDIA_PERMISSIONS=42, FILE_PICKER=43;
+    private static final int MEDIA_PERMISSIONS=42, FILE_PICKER=43, NOTIFY_PERMISSION=44;
+    private volatile String pendingCall="";
+    private boolean pageReady;
     private WebView web;
     private PermissionRequest pendingMedia;
     private ValueCallback<Uri[]> pendingFile;
@@ -78,6 +76,7 @@ public final class MainActivity extends Activity {
         WebView.setWebContentsDebuggingEnabled(false);
         web.addJavascriptInterface(new NativeSession(),"RelayNative");
         web.setWebViewClient(new WebViewClient(){
+            @Override public void onPageFinished(WebView view,String url){pageReady=true;}
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r){
                 return !isTrusted(r.getUrl());
             }
@@ -121,7 +120,43 @@ public final class MainActivity extends Activity {
                 try{startActivityForResult(intent,FILE_PICKER);return true;}catch(Exception e){pendingFile=null;callback.onReceiveValue(null);return false;}
             }
         });
+        if(Build.VERSION.SDK_INT>=26)web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT,false);
+        CallService.activity=new WeakReference<>(this);
+        handleCallIntent(getIntent());
         web.loadUrl(APP_URL);
+    }
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);handleCallIntent(intent);}
+    @Override protected void onResume(){super.onResume();askNextCallPermission();RingService.ensure(this);}
+    private void handleCallIntent(Intent i){
+        if(i==null)return;
+        String action=i.getStringExtra("relay_call_action"),id=i.getStringExtra("relay_call_id");
+        if(action==null||id==null||!id.matches("^[0-9a-fA-F-]{36}$"))return;
+        i.removeExtra("relay_call_action");
+        if("ring".equals(action)&&Build.VERSION.SDK_INT>=27){setShowWhenLocked(true);setTurnScreenOn(true);}
+        if("accept".equals(action)){RingService.send(this,RingService.ACTION_DISMISS,id);if(Build.VERSION.SDK_INT>=27){setShowWhenLocked(true);setTurnScreenOn(true);}}
+        try{pendingCall=new JSONObject().put("action",action).put("id",id).toString();}catch(Exception e){return;}
+        if(pageReady&&web!=null)web.evaluateJavascript("window.RelayIncoming&&window.RelayIncoming()",null);
+    }
+    void hangUpFromSystem(){runOnUiThread(()->{if(web!=null)web.evaluateJavascript("window.RelayHangup&&window.RelayHangup()",null);});}
+    /** One prompt per resume, each asked once: notifications, full-screen ringing, then battery. */
+    private void askNextCallPermission(){
+        android.content.SharedPreferences st=SessionStore.settings(this);
+        if(SessionStore.userId(this)==null||!RingService.enabled(this))return;
+        try{
+            if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
+                if(!st.getBoolean("asked_notify",false)){st.edit().putBoolean("asked_notify",true).apply();requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTIFY_PERMISSION);}
+                return;
+            }
+            if(Build.VERSION.SDK_INT>=34&&!getSystemService(NotificationManager.class).canUseFullScreenIntent()&&!st.getBoolean("asked_fsi",false)){
+                st.edit().putBoolean("asked_fsi",true).apply();
+                startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,Uri.parse("package:"+getPackageName())));return;
+            }
+            PowerManager pm=getSystemService(PowerManager.class);
+            if(!pm.isIgnoringBatteryOptimizations(getPackageName())&&!st.getBoolean("asked_battery",false)){
+                st.edit().putBoolean("asked_battery",true).apply();
+                startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,Uri.parse("package:"+getPackageName())));
+            }
+        }catch(Exception ignored){}
     }
     private boolean isTrustedOrigin(Uri u){return u!=null&&"https".equals(u.getScheme())&&APP_HOST.equals(u.getHost());}
     private boolean isTrusted(Uri u){return isTrustedOrigin(u)&&u.getPath()!=null&&u.getPath().startsWith("/assets/");}
@@ -137,6 +172,7 @@ public final class MainActivity extends Activity {
     @Override public void onRequestPermissionsResult(int code,String[] perms,int[] grants){
         super.onRequestPermissionsResult(code,perms,grants);
         if(code==MEDIA_PERMISSIONS&&pendingMedia!=null){PermissionRequest r=pendingMedia;pendingMedia=null;grantMedia(r);}
+        if(code==NOTIFY_PERMISSION){RingService.ensure(this);askNextCallPermission();}
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
@@ -149,37 +185,24 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy(){
         if(pendingMedia!=null)pendingMedia.deny();
         if(pendingFile!=null)pendingFile.onReceiveValue(null);
+        if(CallService.activity.get()==this){CallService.activity=new WeakReference<>(null);if(CallService.activeCallId!=null&&isFinishing()){CallService.leaveRemotely(this,CallService.activeCallId);CallService.stop(this);}}
         if(web!=null){web.removeJavascriptInterface("RelayNative");web.destroy();}
         super.onDestroy();
     }
-    // Keystore-backed encrypted session; never store passwords or invite codes.
+    // Keystore-backed encrypted session (shared with the call services); never store passwords.
     private final class NativeSession {
-        private final String KEY="relay_session_v1";
-        private SharedPreferences prefs(){return getSharedPreferences("relay_secure",MODE_PRIVATE);}
-        private SecretKey key() throws Exception {
-            KeyStore store=KeyStore.getInstance("AndroidKeyStore");store.load(null);
-            if(store.containsAlias(KEY))return (SecretKey)store.getKey(KEY,null);
-            KeyGenerator gen=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");
-            gen.init(new KeyGenParameterSpec.Builder(KEY,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build());
-            return gen.generateKey();
+        @JavascriptInterface public boolean saveSession(String value){boolean ok=SessionStore.save(MainActivity.this,value);if(ok)runOnUiThread(()->{askNextCallPermission();RingService.ensure(MainActivity.this);});return ok;}
+        @JavascriptInterface public String loadSession(){return SessionStore.load(MainActivity.this);}
+        @JavascriptInterface public void clearSession(){SessionStore.clear(MainActivity.this);RingService.send(MainActivity.this,RingService.ACTION_STOP,null);}
+        @JavascriptInterface public void callActive(String json){CallService.start(MainActivity.this,json);RingService.send(MainActivity.this,RingService.ACTION_DISMISS,null);}
+        @JavascriptInterface public void callEnded(){CallService.stop(MainActivity.this);}
+        @JavascriptInterface public void setSpeaker(boolean on){CallService.setSpeaker(MainActivity.this,on);}
+        @JavascriptInterface public String takePendingCall(){String p=pendingCall;pendingCall="";return p;}
+        @JavascriptInterface public void dismissRinging(String id){RingService.send(MainActivity.this,RingService.ACTION_DISMISS,id);}
+        @JavascriptInterface public boolean ringerEnabled(){return RingService.enabled(MainActivity.this);}
+        @JavascriptInterface public void setRinger(boolean on){
+            SessionStore.settings(MainActivity.this).edit().putBoolean("ring_in_background",on).apply();
+            if(on)runOnUiThread(()->{askNextCallPermission();RingService.ensure(MainActivity.this);});else RingService.send(MainActivity.this,RingService.ACTION_STOP,null);
         }
-        @JavascriptInterface public synchronized boolean saveSession(String value){
-            if(value==null||value.length()>30000)return false;
-            try{
-                Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,key());
-                byte[] iv=cipher.getIV(),ct=cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
-                String packed=Base64.encodeToString(iv,Base64.NO_WRAP)+"."+Base64.encodeToString(ct,Base64.NO_WRAP);
-                return prefs().edit().putString("session",packed).commit();
-            }catch(Exception e){return false;}
-        }
-        @JavascriptInterface public synchronized String loadSession(){
-            String packed=prefs().getString("session",null);
-            if(packed==null)return "";
-            try{String[] parts=packed.split("\\.",2);Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(parts[0],Base64.NO_WRAP)));
-                return new String(cipher.doFinal(Base64.decode(parts[1],Base64.NO_WRAP)),StandardCharsets.UTF_8);
-            }catch(Exception e){clearSession();return "";}
-        }
-        @JavascriptInterface public synchronized void clearSession(){prefs().edit().remove("session").commit();}
     }
 }
-

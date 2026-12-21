@@ -17,14 +17,21 @@ class CallController {
   let stream;
   try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:mode==="video"&&!incoming?{facingMode:"user"}:false});}
   catch(e){try{await this.api.rpc("leave_call",{p_call:id,p_state:"declined"});}catch{}throw new Error("Allow the microphone (and camera for video) to join a call.");}
-  this.active={id,conversation,mode};this.stream=stream;this.audioTrack=stream.getAudioTracks()[0];this.videoTrack=stream.getVideoTracks()[0]||null;this.muted=false;this.lastSignal=0;this.lastBeat=0;
+  this.active={id,conversation,mode};this.stream=stream;this.audioTrack=stream.getAudioTracks()[0];this.videoTrack=stream.getVideoTracks()[0]||null;this.muted=false;this.speaker=mode==="video";this.lastSignal=0;this.lastBeat=0;
   try{
-   await this.beat();this.hooks.change?.();this.hooks.local?.(stream);await this.tick();this.timer=setInterval(()=>void this.tick(),1000);
+   await this.beat();this.native(true);this.hooks.change?.();this.hooks.local?.(stream);await this.tick();this.timer=setInterval(()=>void this.tick(),1000);
   }catch(e){await this.leave();throw e;}
  }
  async beat(){
   if(!this.active)return;
-  await this.api.insert("call_members",{call_id:this.active.id,user_id:this.uid,state:"joined",heartbeat:new Date().toISOString()},{upsert:true,conflict:"call_id,user_id",returning:false});this.lastBeat=Date.now();
+  const id=this.active.id;
+  if(this.v2!==false){
+   try{await this.api.rpc("join_call",{p_call:id});this.v2=true;this.lastBeat=Date.now();return;}
+   catch(e){const m=String(e.message||"");if(this.v2||!/join_call|schema cache|PGRST202|\(404\)/i.test(m))throw new Error(/ended|row-level/i.test(m)?"This call has ended.":m);this.v2=false;}
+  }
+  try{await this.api.insert("call_members",{call_id:id,user_id:this.uid,state:"joined",heartbeat:new Date().toISOString()},{upsert:true,conflict:"call_id,user_id",returning:false});}
+  catch(e){throw new Error(/row-level/i.test(String(e.message))?"This call has ended.":e.message);}
+  this.lastBeat=Date.now();
  }
  async signal(other,payload){
   if(!this.active)return;
@@ -98,11 +105,17 @@ class CallController {
   const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user"},audio:false});
   const track=stream.getVideoTracks()[0];this.videoTrack=track;this.stream.addTrack(track);for(const s of this.peers.values())await s.videoSender.replaceTrack(track);this.hooks.local?.(this.stream);return true;
  }
+ native(on){
+  const n=global.RelayNative;if(!n)return;
+  try{if(on&&n.callActive)n.callActive(JSON.stringify({id:this.active.id,mode:this.active.mode,title:this.hooks.title?.(this.active)||"Relay call"}));else if(!on&&n.callEnded)n.callEnded();}catch{}
+ }
+ setSpeaker(on){this.speaker=on;try{global.RelayNative?.setSpeaker?.(on);}catch{}return on;}
  async decline(id){await this.api.rpc("leave_call",{p_call:id,p_state:"declined"});}
  async leave(notify=true){
   const old=this.active;this.active=null;clearInterval(this.timer);this.timer=null;
   for(const s of this.peers.values())s.pc.close();this.peers.clear();
   for(const t of this.stream?.getTracks()||[])t.stop();this.stream=null;this.videoTrack=null;this.audioTrack=null;
+  if(old)this.native(false);
   if(notify&&old){try{await this.api.rpc("leave_call",{p_call:old.id,p_state:"left"});}catch{}}
   this.hooks.change?.();
  }

@@ -48,6 +48,8 @@ class Api {
  async refresh(){
   if(this.refreshing)return this.refreshing;
   if(!this.session?.refresh_token)throw new Error("Sign in again.");
+  // The Android call service may have refreshed the shared session in the background; adopt it instead of reusing a spent refresh token.
+  try{const raw=global.RelayNative?.loadSession?.();const n=raw?JSON.parse(raw):null;if(n?.refresh_token&&n.user?.id===this.session.user?.id&&n.refresh_token!==this.session.refresh_token){this.session=n;if(n.expires_at&&n.expires_at*1000>Date.now()+30000)return n;}}catch{}
   const token=this.session.refresh_token,oldId=this.session.user?.id;
   this.refreshing=(async()=>{try{const s=await this.http("/auth/v1/token?grant_type=refresh_token",{method:"POST",auth:false,body:{refresh_token:token},retry:false});if(!s?.access_token||!s?.user?.id)throw new Error("Session expired");if(this.session?.user?.id!==oldId)throw new Error("Session changed");this.session={...s,expires_at:s.expires_at||Math.floor(Date.now()/1000)+s.expires_in};this.persist();return this.session;}catch(e){if(!String(e.message).includes("connect"))this.clear();throw e;}finally{this.refreshing=null;}})();return this.refreshing;
  }

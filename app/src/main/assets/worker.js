@@ -1,5 +1,5 @@
 // Only cache the public, versioned app shell. Never intercept or store private API/media requests.
-const CACHE="relay-shell-0.2.0";
+const CACHE="relay-shell-0.3.0";
 const SHELL=["./","./index.html","./style.css","./app.js","./core.js","./calls.js","./config.js","./manifest.webmanifest","./icon-192.png","./icon-512.png","./apple-touch-icon.png"];
 self.addEventListener("install",event=>event.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener("activate",event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith("relay-shell-")&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
