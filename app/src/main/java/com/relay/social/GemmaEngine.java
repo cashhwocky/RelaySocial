@@ -51,7 +51,7 @@ final class GemmaEngine {
         if(engine!=null)return;
         if(!model.isFile()||!marker.isFile())throw new IOException("Install Gemma first.");
         try(BufferedReader r=new BufferedReader(new FileReader(marker))){if(!HASH.equals(r.readLine()))throw new IOException("Model verification required.");}
-        engine=LlmInference.createFromOptions(context,LlmInference.LlmInferenceOptions.builder().setModelPath(model.getAbsolutePath()).setMaxTokens(1024).setPreferredBackend(LlmInference.Backend.CPU).build());
+        engine=LlmInference.createFromOptions(context,LlmInference.LlmInferenceOptions.builder().setModelPath(model.getAbsolutePath()).setMaxTokens(640).setPreferredBackend(LlmInference.Backend.CPU).build());
     }
     private static String prompt(String text){
         return "<start_of_turn>user\nYou are Gemma, an AI tool in Relay. Answer the question accurately, briefly, and in an age-appropriate way. You are not a person, friend, or romantic partner. Do not provide explicit sexual content, dangerous instructions, self-harm instructions, illegal activities or harmful dieting advice. For serious questions, encourage appropriate trusted adult or professional support. You have no access to Relay chats or live internet. Admit uncertainty.\nQuestion: "+text.replaceAll("<[^>]{1,80}>","").trim()+"<end_of_turn>\n<start_of_turn>model\n";
@@ -89,7 +89,7 @@ final class GemmaEngine {
                 if(closed)throw new IOException("Download stopped.");
                 phase="verifying";detail="Testing local inference";
                 // Open the verified weights only after the pinned SHA-256 has matched.
-                engine=LlmInference.createFromOptions(context,LlmInference.LlmInferenceOptions.builder().setModelPath(model.getAbsolutePath()).setMaxTokens(1024).setPreferredBackend(LlmInference.Backend.CPU).build());
+                engine=LlmInference.createFromOptions(context,LlmInference.LlmInferenceOptions.builder().setModelPath(model.getAbsolutePath()).setMaxTokens(640).setPreferredBackend(LlmInference.Backend.CPU).build());
                 String test=clean(engine.generateResponse("<start_of_turn>user\nName one color.<end_of_turn>\n<start_of_turn>model\n"));
                 if(test.isEmpty())throw new IOException("Model returned an empty test response.");
                 try(FileWriter out=new FileWriter(marker)){out.write(HASH+"\n");}

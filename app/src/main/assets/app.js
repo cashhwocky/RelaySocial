@@ -746,7 +746,7 @@ function bobScreen(){const top='<header class="chat-head2">'+btn("back","Back","
 /* Bob autopilot: runs on a phone signed in as @bob with Gemma installed. Accepts friend requests,
    replies to new texts and sends a random weird message to each friend every few hours. */
 const BOB_BLOCK=/\b(sex|sexy|nude|naked|kiss|kill|murder|die|dead|death|blood|suicide|cut yourself|drug|address|where you live|watching you|meet me|send (me )?(a )?(pic|photo)|gun|knife|stab|rape|hate you)\b/i;
-let bobAgentTimer=null,bobAgentBusy=false,bobAddAt=0;
+let bobAgentTimer=null,bobAgentBusy=false,bobAddAt=0,bobWarm=false;
 function isBobAccount(){return String(state.me?.username||"").toLowerCase()==="bob";}
 function bobAuto(){try{return localStorage.getItem("relay-bob-auto")!=="0";}catch{return true;}}
 function bobStore(k,v){try{if(v===undefined)return localStorage.getItem("relay-bob-"+k);localStorage.setItem("relay-bob-"+k,String(v));}catch{}return null;}
@@ -754,7 +754,7 @@ function bobFallback(){return BOB_LINES[Math.floor(Math.random()*BOB_LINES.lengt
 function bobTidy(t){t=String(t||"").replace(/^\s*(bob|model)\s*:\s*/i,"").replace(/^["'“]+|["'”]+$/g,"").replace(/\s+/g," ").trim();if(t.length>240)t=t.slice(0,240).replace(/\s\S*$/,"")+"…";return !t||BOB_BLOCK.test(t)?bobFallback():t;}
 async function bobGenerate(prompt){
  if(!window.RelayNative?.askBob)return bobFallback();
- const st=getGemmaStatus();if(st.phase!=="ready"||st.busy)return st.phase==="ready"?null:bobFallback();
+ const st=getGemmaStatus();if(st.phase!=="ready"||st.busy)return bobFallback();
  const id="bob-"+Date.now();if(!window.RelayNative.askBob(id,prompt.slice(0,900)))return null;
  for(let i=0;i<420;i++){await new Promise(r=>setTimeout(r,300));const s2=getGemmaStatus();if(s2.requestId===id&&!s2.busy){const out=s2.result;window.RelayNative.clearGemmaResult?.();return bobTidy(out);}}
  return null;
@@ -762,6 +762,7 @@ async function bobGenerate(prompt){
 async function bobAgentTick(){
  if(bobAgentBusy||!state.me||!isBobAccount()||!bobAuto())return;bobAgentBusy=true;
  try{
+  if(!bobWarm){bobWarm=true;await bobGenerate("Say hi in three words.");}
   // Accept anyone who added Bob.
   const pending=state.friendships.filter(f=>f.status==="pending"&&f.recipient===uid());
   for(const f of pending){try{await api.rpc("respond_friend",{p_id:f.id,p_accept:true});}catch{}}
@@ -790,7 +791,7 @@ async function bobAgentTick(){
     if(tc)void bobCall(tc.id,target);continue;
    }
    if(latest&&latest.sender_id===fid&&latest.id!==seen){
-    const recent=rows.slice(0,4).reverse().filter(m=>m.kind==="text"&&m.body).map(m=>(m.sender_id===uid()?"Bob":name)+": "+m.body.slice(0,200)).join("\n");
+    const recent=rows.slice(0,3).reverse().filter(m=>m.kind==="text"&&m.body).map(m=>(m.sender_id===uid()?"Bob":name)+": "+m.body.slice(0,200)).join("\n");
     const reply=await bobGenerate("Recent chat with "+name+":\n"+recent+"\n"+name+"'s latest message: \""+latest.body.slice(0,300)+"\"\nWrite Bob's next reply to "+name+".");
     if(!reply)return;
     await sendMessage(reply,"text",null,c.id,false);bobStore("seen-"+c.id,latest.id);bobStore("next-"+c.id,now+(2+Math.random()*4)*3600000);continue;
