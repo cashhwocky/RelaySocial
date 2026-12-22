@@ -41,3 +41,13 @@ test("three-person mesh creates exactly one offerer per pair and rejects stale a
  assert.equal(a.peers.get("b").pc.signalingState,"stable");
  assert.equal(b.peers.get("a").pc.getTransceivers().length,2);
 });
+
+test("a connected peer is retained even when iOS suspends its heartbeat",()=>{
+ const ctx=vm.createContext({window:{},Date});vm.runInContext(calls,ctx);
+ const c=new ctx.window.RelayCalls({}, {}, {});
+ c.peers.set("b",{pc:{connectionState:"connected",iceConnectionState:"connected"}});
+ const old=new Date(Date.now()-600000).toISOString();
+ assert.equal(c.keepMember({user_id:"b",heartbeat:old}),true);
+ assert.equal(c.keepMember({user_id:"c",heartbeat:old}),false);
+ assert.equal(c.keepMember({user_id:"c",heartbeat:new Date().toISOString()}),true);
+});

@@ -195,6 +195,12 @@ class CallController {
    if(s.offerer)this.enqueuePeer(s,()=>this.makeOffer(s,true));else this.requestOffer(s);
   },1200);
  }
+ keepMember(m){
+  const age=Date.now()-Date.parse(m.heartbeat||0),peer=this.peers.get(m.user_id);
+  // An explicitly departed member is absent from the joined-only response.
+  if(peer&&this.peerStatus(peer)==="connected")return true;
+  return Number.isFinite(age)&&age<180000;
+ }
  async tick(){
   if(!this.active||this.ticking)return;
   this.ticking=true;const current=this.active.id;
@@ -202,12 +208,14 @@ class CallController {
    if(Date.now()-this.lastBeat>6000){try{await this.beat();}catch(e){const reachable=await this.api.get("calls",{id:"eq."+current,select:"id"});if(!reachable?.length){await this.leave(false);return;}throw e;}}
    const [call,members,signals]=await Promise.all([
     this.api.get("calls",{id:"eq."+current,select:"id"}),
-    this.api.get("call_members",{call_id:"eq."+current,state:"eq.joined",heartbeat:"gte."+new Date(Date.now()-45000).toISOString(),select:"user_id"}),
+    this.api.get("call_members",{call_id:"eq."+current,state:"eq.joined",select:"user_id,heartbeat"}),
     this.api.get("call_signals",{call_id:"eq."+current,receiver:"eq."+this.uid,id:"gt."+this.lastSignal,order:"id.asc",limit:"100",select:"id,sender,receiver,payload"})
    ]);
    if(!this.active||this.active.id!==current)return;
    if(!call?.length){await this.leave(false);return;}
-   const remote=new Set((members||[]).map(m=>m.user_id).filter(id=>id!==this.uid));
+   // iOS may throttle JS heartbeats while the actual RTP connection is still alive.
+   // Do not destroy a working peer merely because its heartbeat is stale.
+   const remote=new Set((members||[]).filter(m=>m.user_id!==this.uid&&this.keepMember(m)).map(m=>m.user_id));
    for(const id of remote)this.peer(id);
    for(const [id,s] of this.peers)if(!remote.has(id)){clearTimeout(s.restartTimer);s.pc.close();this.peers.delete(id);this.hooks.remove?.(id);}
    for(const row of signals||[]){this.lastSignal=Math.max(this.lastSignal,Number(row.id));if(remote.has(row.sender))await this.ingest(row);}
