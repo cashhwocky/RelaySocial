@@ -136,6 +136,7 @@ def intercept(route):
         if p.endswith('/reactions') and req.method=='DELETE':
             data['reactions'][:]=[r for r in data['reactions'] if not(r['post_id']==q.get('post_id',['eq.'])[0][3:] and r['user_id']==q.get('user_id',['eq.'])[0][3:])];value=[]
         if p.endswith('/profiles') and 'id' in q: value=[x for x in value if x['id']==q['id'][0][3:]]
+        if p.endswith('/conversation_members') and 'user_id' in q: value=[x for x in value if x['user_id']==q['user_id'][0][3:]]
         if p.endswith('/conversation_members') and 'conversation_id' in q: value=[x for x in value if x['conversation_id']==q['conversation_id'][0][3:]]
     route.fulfill(status=200,headers=headers,content_type='application/json',body=json.dumps(value))
 def wait_js(page,expr,timeout=15000):

@@ -67,3 +67,23 @@ test("concurrent refresh callers share the refresh operation",async()=>{
 
 test("recognizes iPhone video MIME and filename fallback without accepting arbitrary files",()=>{assert.equal(C.fileMime({type:"video/quicktime",name:"IMG_123.MOV"}),"video/quicktime");assert.equal(C.fileMime({type:"",name:"IMG_123.MOV"}),"video/quicktime");assert.equal(C.fileMime({type:"text/html",name:"bad.mov"}),"text/html");assert.equal(C.fileMime({type:"video/x-m4v"}),"video/mp4");});
 test("50 MB video limit is enforced before network upload",async()=>{const api=new C.Api(config,()=>assert.fail("No request"));await assert.rejects(api.upload({type:"video/quicktime",size:50000001},"post/a"),/50 MB/);});
+
+test("auth requests never silently downgrade to an anonymous empty chat list",async()=>{
+ const api=new C.Api(config,()=>assert.fail("No unauthenticated REST request"));
+ await assert.rejects(api.get("conversation_members"),/Sign in again/);
+});
+test("stale 401 after a successful concurrent refresh retries the new token without rotating it again",async()=>{
+ let release,rotations=0;const first=new Promise(r=>release=r);let reads=0;
+ const api=new C.Api(config,async(url,options)=>{
+  if(url.includes("grant_type=refresh_token")){rotations++;return new Response(JSON.stringify({...session,access_token:"new",refresh_token:"rotated"}));}
+  if(++reads===1){await first;return new Response("{}",{status:401});}
+  assert.equal(options.headers.Authorization,"Bearer new");return new Response("[]");
+ });
+ api.session={...session,expires_at:Date.now()/1000+3600};
+ const p=api.get("conversations");await api.refresh();release();await p;assert.equal(rotations,1);
+});
+test("an in-flight authenticated response is discarded on signout",async()=>{
+ let release;const gate=new Promise(r=>release=r);const api=new C.Api(config,async()=>{await gate;return new Response('[{"id":"old"}]');});
+ api.session={...session,expires_at:Date.now()/1000+3600};
+ const p=api.get("conversations");api.clear();release();await assert.rejects(p,/Session changed/);
+});

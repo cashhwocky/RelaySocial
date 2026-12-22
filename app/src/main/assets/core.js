@@ -34,7 +34,7 @@ function coverCrop(w,h,dw,dh,zoom=1){
 }
 class Api {
  constructor(config,transport=global.fetch.bind(global)){
-  this.url=config.url.replace(/\/$/,"");this.key=config.publishableKey;this.transport=transport;this.session=null;this.refreshing=null;this.media=new Map();
+  this.url=config.url.replace(/\/$/,"");this.key=config.publishableKey;this.transport=transport;this.session=null;this.refreshing=null;this.media=new Map();this.sessionEpoch=0;
  }
  readPersisted(){
   try{let raw;if(global.RelayNative){raw=global.RelayNative.loadSession();}else{try{raw=global.localStorage?.getItem("relay-session");}catch{}if(!raw)raw=global.sessionStorage?.getItem("relay-session");}const n=raw?JSON.parse(raw):null;return n?.access_token&&n?.refresh_token&&validUUID(n.user?.id)?n:null;}catch{return null;}
@@ -43,49 +43,57 @@ class Api {
   try{const data=JSON.stringify(this.session);if(global.RelayNative){if(!global.RelayNative.saveSession(data))console.warn("Session could not be saved");}else{try{global.localStorage.setItem("relay-session",data);global.sessionStorage?.removeItem("relay-session");}catch{global.sessionStorage?.setItem("relay-session",data);}}}catch{}
  }
  restore(){const n=this.readPersisted();if(n){this.session=n;if(!global.RelayNative)this.persist();}return this.session;}
- clear(){this.session=null;try{global.RelayNative?.clearSession();global.localStorage?.removeItem("relay-session");global.sessionStorage?.removeItem("relay-session");}catch{}this.clearMedia();}
+ clear(){this.sessionEpoch++;this.session=null;try{global.RelayNative?.clearSession();global.localStorage?.removeItem("relay-session");global.sessionStorage?.removeItem("relay-session");}catch{}this.clearMedia();}
  clearMedia(){for(const x of this.media.values())if(typeof x==="string")URL.revokeObjectURL(x);this.media.clear();}
  async http(path,{method="GET",body,headers={},auth=true,binary=false,retry=true,keepalive=false}={}){
+  const epoch=this.sessionEpoch;
+  if(auth&&!this.session)throw Object.assign(new Error("Sign in again."),{status:401,code:"session_missing"});
   if(auth&&this.session&&path!=="/auth/v1/token?grant_type=refresh_token"&&this.session.expires_at&&this.session.expires_at*1000<Date.now()+30000)await this.refresh();
+  if(auth&&(!this.session||epoch!==this.sessionEpoch))throw new Error("Session changed.");
+  const sentToken=this.session?.access_token;
   const h={apikey:this.key,...headers};
   if(auth&&this.session)h.Authorization="Bearer "+this.session.access_token;
   if(body!==undefined&&!binary){h["Content-Type"]="application/json";body=JSON.stringify(body);}
   let res;
-  try{res=await this.transport(this.url+path,{method,headers:h,body,cache:"no-store",keepalive});}catch(e){throw new Error("Can't connect to Relay. Check your connection.");}
-  if(res.status===401&&auth&&this.session&&retry){await this.refresh();return this.http(path,{method,body:binary?body:body===undefined?undefined:JSON.parse(body),headers,auth,binary,retry:false});}
+  const controller=!binary&&typeof AbortController!=="undefined"?new AbortController():null;
+  const timeout=controller?setTimeout(()=>controller.abort(),15000):null;
+  try{res=await this.transport(this.url+path,{method,headers:h,body,cache:"no-store",keepalive,...(controller?{signal:controller.signal}:{})});}catch(e){throw new Error("Can't connect to Relay. Check your connection.");}finally{clearTimeout(timeout);}
+  if(auth&&(!this.session||epoch!==this.sessionEpoch))throw new Error("Session changed.");
+  if(res.status===401&&auth&&this.session&&retry){if(this.session.access_token===sentToken)await this.refresh();if(!this.session||epoch!==this.sessionEpoch)throw new Error("Session changed.");return this.http(path,{method,body:binary?body:body===undefined?undefined:JSON.parse(body),headers,auth,binary,retry:false,keepalive});}
   if(!res.ok){let err;try{err=await res.json();}catch{}const e=new Error(err?.error_description||err?.message||err?.error||"Request failed ("+res.status+")");e.status=res.status;e.code=err?.error_code||err?.code||err?.error;throw e;}
   if(binary&&method==="GET")return res.blob();
   if(res.status===204)return null;
-  const txt=await res.text();if(!txt)return null;try{return JSON.parse(txt);}catch{return txt;}
+  const txt=await res.text();if(auth&&(!this.session||epoch!==this.sessionEpoch))throw new Error("Session changed.");if(!txt)return null;try{return JSON.parse(txt);}catch{return txt;}
  }
  async login(username,password){
   if(!validName(username))throw new Error("Use your Relay username.");
   const s=await this.http("/auth/v1/token?grant_type=password",{method:"POST",auth:false,body:{email:emailFor(username),password}});
   if(!s?.access_token||!s?.user?.id)throw new Error("Login failed.");
-  this.session={...s,expires_at:s.expires_at||Math.floor(Date.now()/1000)+s.expires_in};this.persist();return this.session;
+  this.sessionEpoch++;this.session={...s,expires_at:s.expires_at||Math.floor(Date.now()/1000)+s.expires_in};this.persist();return this.session;
  }
  async register(fields){await this.http("/functions/v1/register",{method:"POST",auth:false,body:fields});return this.login(fields.username,fields.password);}
  async refresh(){
   if(this.refreshing)return this.refreshing;
   if(!this.session?.refresh_token)throw new Error("Sign in again.");
-  const oldId=this.session.user.id,oldToken=this.session.access_token;
+  const oldId=this.session.user.id,oldToken=this.session.access_token,epoch=this.sessionEpoch;
+  const same=()=>this.sessionEpoch===epoch&&this.session?.user?.id===oldId;
   const invalid=e=>[400,401,403].includes(e.status)&&(/^(refresh_token_not_found|refresh_token_already_used|session_not_found|session_expired|invalid_grant|user_banned|user_not_found)$/.test(e.code||"")||/invalid refresh token|refresh token not found|refresh token already used/i.test(e.message));
-  const adopt=()=>{const n=this.readPersisted();if(n?.user?.id===oldId&&n.access_token!==oldToken){this.session=n;return n;}return null;};
+  const adopt=()=>{if(!same())return null;const n=this.readPersisted();if(n?.user?.id===oldId&&n.access_token!==oldToken){this.session=n;return n;}return null;};
   const run=async()=>{
-   if(this.session?.user?.id!==oldId)throw new Error("Session changed");
+   if(!same())throw new Error("Session changed");
    const newer=adopt();if(newer?.expires_at*1000>Date.now()+30000)return newer;
    if(global.RelayNative?.refreshSession){
     const result=await new Promise((resolve,reject)=>{const id=global.crypto.randomUUID(),map=global.__relayRefreshCallbacks||(global.__relayRefreshCallbacks=new Map());global.RelayRefreshResult=(key,status)=>{const cb=map.get(key);if(cb){map.delete(key);cb(status);}};const timer=setTimeout(()=>{map.delete(id);reject(new Error("Relay connection timed out. Retry."));},30000);map.set(id,status=>{clearTimeout(timer);resolve(status);});global.RelayNative.refreshSession(id,this.session.access_token);});
-    if(this.session?.user?.id!==oldId)throw new Error("Session changed");
+    if(!same())throw new Error("Session changed");
     if(result==="ok"){const n=this.readPersisted();if(n?.user?.id===oldId){this.session=n;return n;}}
     if(result==="invalid"){const n=adopt();if(n)return n;this.clear();throw new Error("Sign in again.");}
     throw new Error("Could not refresh Relay. Retry when connected.");
    }
    const token=this.session.refresh_token;
    try{const n=await this.http("/auth/v1/token?grant_type=refresh_token",{method:"POST",auth:false,body:{refresh_token:token},retry:false});
-    if(!n?.access_token||!n?.refresh_token||n.user?.id!==oldId||this.session?.user?.id!==oldId)throw new Error("Session changed");
+    if(!n?.access_token||!n?.refresh_token||n.user?.id!==oldId||!same())throw new Error("Session changed");
     this.session={...n,expires_at:n.expires_at||Math.floor(Date.now()/1000)+n.expires_in};this.persist();return this.session;
-   }catch(e){if(this.session?.user?.id===oldId){const n=adopt();if(n)return n;if(invalid(e))this.clear();}throw e;}
+   }catch(e){if(same()){const n=adopt();if(n)return n;if(invalid(e))this.clear();}throw e;}
   };
   this.refreshing=(async()=>{try{return await (!global.RelayNative&&global.navigator?.locks?global.navigator.locks.request("relay-auth-refresh",run):run());}finally{this.refreshing=null;}})();return this.refreshing;
  }
@@ -101,7 +109,7 @@ class Api {
   if(!verifier)throw new Error("That sign-in expired. Tap Continue with Google again.");
   const s=await this.http("/auth/v1/token?grant_type=pkce",{method:"POST",auth:false,body:{auth_code:code,code_verifier:verifier}});
   if(!s?.access_token||!s?.user?.id)throw new Error("Google sign-in failed.");
-  this.session={...s,expires_at:s.expires_at||Math.floor(Date.now()/1000)+s.expires_in};this.persist();return this.session;
+  this.sessionEpoch++;this.session={...s,expires_at:s.expires_at||Math.floor(Date.now()/1000)+s.expires_in};this.persist();return this.session;
  }
  account(body){return this.http("/functions/v1/account",{method:"POST",body});}
  async logout(){try{if(this.session)await this.http("/auth/v1/logout",{method:"POST"});}finally{this.clear();}}

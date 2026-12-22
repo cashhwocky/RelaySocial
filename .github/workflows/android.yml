@@ -74,6 +74,8 @@ jobs:
           python-version: '3.12'
       - name: Install browser renderer
         run: pip install playwright pillow && playwright install --with-deps chromium
+      - name: Verify real four-peer WebRTC with synthetic media
+        run: python tests/call_mesh_browser.py
       - name: Capture the actual shipped interface with fixture accounts
         run: python tests/capture_screenshots.py
       - uses: actions/upload-artifact@v4

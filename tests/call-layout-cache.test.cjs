@@ -34,8 +34,32 @@ test("replacing a filtered sender track preserves the raw camera and removes fil
  const cx=vm.createContext({window:{},clearTimeout,setTimeout,clearInterval,setInterval});
  vm.runInContext(fs.readFileSync(path.join(root,"calls.js"),"utf8"),cx);
  const c=new cx.window.RelayCalls({}, {}, {}),raw={id:"raw",stopped:false,stop(){this.stopped=true}},filtered={id:"filter",stopped:false,stop(){this.stopped=true}};
- const tracks=new Set([raw]);let actual=raw;c.active={id:"call"};c.stream={addTrack:t=>tracks.add(t),removeTrack:t=>tracks.delete(t),getTracks:()=>[...tracks]};c.cameraTrack=raw;c.videoTrack=raw;c.peers.set("peer",{videoSender:{replaceTrack:async t=>actual=t},pc:{close(){}}});
+ const tracks=new Set([raw]);let actual=raw;c.active={id:"call"};c.stream={addTrack:t=>tracks.add(t),removeTrack:t=>tracks.delete(t),getTracks:()=>[...tracks]};c.cameraTrack=raw;c.videoTrack=raw;c.peers.set("peer",{other:"peer",videoSender:{replaceTrack:async t=>actual=t},pc:{close(){}}});
  await c.replaceVideo(filtered);assert.equal(actual,filtered);assert.equal(raw.stopped,false);assert.equal(c.videoTrack,filtered);assert(tracks.has(filtered));
  c.filterPipe={dispose(){filtered.stop()}};c.filter="cat";await c.applyFilter("none");assert.equal(actual,raw);assert.equal(raw.stopped,false);assert(filtered.stopped);assert.equal(c.filter,"none");
  await c.leave(false);assert(raw.stopped);assert.equal(c.active,null);
+});
+
+test("call identity is stable across token refreshes; self and empty peer identities are ignored",()=>{
+ const cx=vm.createContext({window:{}});vm.runInContext(fs.readFileSync(path.join(root,"calls.js"),"utf8"),cx);
+ const api={session:{user:{id:"me"}}},c=new cx.window.RelayCalls(api,{},{});c.active={id:"call",userId:"me"};
+ api.session=null;assert.equal(c.uid,"me");assert.equal(c.peer("me"),null);assert.equal(c.peer(""),null);assert.equal(c.peers.size,0);
+});
+test("camera failure on one peer cannot roll back the local preview or other participants' video",async()=>{
+ const cx=vm.createContext({window:{},setTimeout,clearTimeout});vm.runInContext(fs.readFileSync(path.join(root,"calls.js"),"utf8"),cx);
+ const c=new cx.window.RelayCalls({}, {}, {});c.active={id:"call",userId:"me"};
+ const audio={kind:"audio",id:"mic"},video={kind:"video",id:"camera"};const tracks=new Set([audio]);
+ c.stream={addTrack:t=>tracks.add(t),removeTrack:t=>tracks.delete(t)};c.audioTrack=audio;
+ let good=null;const pc={connectionState:"connecting",iceConnectionState:"checking",signalingState:"stable"};
+ let recovery=0;c.scheduleRecovery=()=>recovery++;
+ c.peers.set("good",{other:"good",pc,videoSender:{replaceTrack:async t=>good=t}});
+ c.peers.set("bad",{other:"bad",pc,videoSender:{replaceTrack:async()=>{throw Error("stale sender");}}});
+ await c.replaceVideo(video);assert.equal(c.videoTrack,video);assert.equal(good,video);assert(tracks.has(audio));assert(tracks.has(video));assert.equal(recovery,1);
+ await c.replaceVideo(null);assert.equal(c.videoTrack,null);assert.equal(good,null);assert.deepEqual([...tracks],[audio]);assert.equal(recovery,2);
+});
+test("removed participant callbacks cannot be treated as current",()=>{
+ const cx=vm.createContext({window:{},clearTimeout});vm.runInContext(fs.readFileSync(path.join(root,"calls.js"),"utf8"),cx);
+ let removed=0;const c=new cx.window.RelayCalls({}, {}, {remove:()=>removed++});c.active={id:"call",userId:"me"};
+ const s={other:"peer",pc:{signalingState:"stable",close(){this.signalingState="closed";}}};c.peers.set("peer",s);
+ assert(c.isCurrent(s));c.removePeer("peer");assert(!c.isCurrent(s));assert.equal(removed,1);assert.equal(c.peers.size,0);
 });

@@ -194,7 +194,7 @@ let textDevice=null,textDeviceJob=null,textDeviceUser=null,textPolicy=null,legac
 let pendingTrust=null,securityError="",replyDraft=null,messageReactions=[],pinnedMessage=null;
 const textMarker="Encrypted message";
 const textDirectoryCache=new Map(),textDirectoryInflight=new Map(),pendingTextRows=new Map();
-let chatPoll=null,homeJob=null,chatLoadJob=null,chatLoadCid=null,bootLoading=false;
+let chatPoll=null,homeJob=null,chatLoadJob=null,chatLoadCid=null,bootLoading=false,homeReady=false,homeIssue="",homeAt=0;
 const cachedTextDirectory=(cid)=>{const x=textDirectoryCache.get(cid);return x?.owner===uid()&&Date.now()-x.at<8000&&x.directory.roster===chatRoster(state.members,cid)?x.directory:null;};
 
 async function ensureTextDevice(){
@@ -312,7 +312,8 @@ const newMomentList=()=>momentsList().filter(p=>!viewedPost(p.id));
 function sparkTag(c){const sp=state.sparks.get(c?.id);return sp?'<span class="spark'+(sp.ends_soon?" soon":"")+'">⚡'+sp.days+(sp.ends_soon?' <i>⏳</i>':"")+'</span>':"";}
 async function loadHome(force=false){
  if(homeJob)return homeJob;
- const job=fetchHome(force);homeJob=job;try{const r=await job;void autoJoinGroups();void loadMods();return r;}finally{if(homeJob===job)homeJob=null;}
+ const owner=uid(),epoch=api.sessionEpoch;
+ const job=fetchHome(force);homeJob=job;try{const r=await job;if(uid()===owner&&api.sessionEpoch===epoch){homeAt=Date.now();homeIssue="";syncHomeConnection();void autoJoinGroups();void loadMods();}return r;}catch(e){if(uid()===owner&&api.sessionEpoch===epoch){homeIssue="Could not refresh chats. Your saved conversations haven’t been removed.";syncHomeConnection();}throw e;}finally{if(homeJob===job)homeJob=null;}
 }
 // Groups have no invite step: if a friend put you in a group, the app joins it for you.
 let modsAt=0;
@@ -342,32 +343,39 @@ const inboxOpenedCache=new Map();
 function inboxOpenedKey(cid){return "relay-inbox-opened:"+uid()+":"+cid;}
 function inboxOpenedAt(cid){const key=inboxOpenedKey(cid);let stored=0;try{stored=Number(localStorage.getItem(key))||0;}catch{}return Math.max(stored,inboxOpenedCache.get(key)||0);}
 function noteInboxOpened(cid,rows){if(document.hidden||!uid())return;const max=rows.reduce((at,m)=>{const t=Date.parse(m.created_at);return m.sender_id!==uid()&&Number.isFinite(t)?Math.max(at,t):at;},inboxOpenedAt(cid));if(max){const key=inboxOpenedKey(cid);inboxOpenedCache.set(key,max);try{localStorage.setItem(key,String(max));}catch{}}state.unread.delete(cid);mentionInbox.delete(cid);}
+function syncHomeConnection(){const el=$("home-connection");if(el){el.hidden=!homeIssue;el.querySelector("span").textContent=homeIssue;}}
 async function fetchHome(force=false){
- const owner=uid();if(!owner)return;
+ const owner=uid(),epoch=api.sessionEpoch;if(!owner)throw new Error("Sign in again.");
+ const current=()=>uid()===owner&&api.sessionEpoch===epoch;
  const initial=!state.me;
  // Start secondary requests independently. The initial chat screen does not need posts, sparks or calls.
  const core=Promise.all([
  api.get("profiles",{select:"*",id:"eq."+owner,limit:"1"}),api.get("profiles",{select:"id,username,display_name,avatar",limit:"400"}),api.get("friendships",{select:"*",order:"created_at.desc",limit:"300"}),api.get("blocks",{select:"*"}),
- api.get("conversations",{select:"*",order:"created_at.desc",limit:"200"}),api.get("conversation_members",{select:"*",limit:"1000"})
+ api.get("conversations",{select:"*",order:"created_at.desc",limit:"200"}),api.get("conversation_members",{select:"*",limit:"1000"}),api.get("conversation_members",{select:"*",user_id:"eq."+owner,limit:"1000"})
  ]);
  const extra=Promise.all([
  api.get("posts",{select:"*",kind:"neq.clip",order:"created_at.desc",limit:"80"}).catch(()=>state.posts.filter(p=>p.kind!=="clip")),api.get("posts",{select:"*",kind:"eq.clip",order:"created_at.desc",limit:"40"}).catch(()=>state.posts.filter(p=>p.kind==="clip")),api.get("reactions",{select:"post_id,user_id",limit:"1500"}).catch(()=>state.reactions),api.get("calls",{select:"*",ended_at:"is.null",order:"created_at.desc",limit:"30"}).catch(()=>state.calls),api.get("call_members",{select:"*",user_id:"eq."+owner,limit:"100"}).catch(()=>state.callMembers),
  api.rpc("my_sparks").catch(()=>[...state.sparks.values()]),api.get("post_views",{select:"post_id,viewer",limit:"2000"}).catch(()=>state.views)
  ]);
- const [me,profiles,friendships,blocks,chats,members]=await core;
- if(uid()!==owner)return;
- if(!me?.[0])throw new Error("This login is not a registered Relay account.");
+ const [me,profiles,friendships,blocks,chats,roster,own]=await core;
+ if(!current())return;
+ if(![me,profiles,friendships,blocks,chats,roster,own].every(Array.isArray))throw new Error("Relay returned an incomplete chat list. Retry.");
+ if(!me[0]||me[0].id!==owner)throw new Error("Could not verify your Relay profile. Retry.");
+ // Explicit own-membership query avoids the global roster limit hiding a user's chats.
+ // The separate roster may race a membership update; use its own rows only for other members.
+ const members=[...roster.filter(m=>m.user_id!==owner),...own.filter(m=>m.user_id===owner)];
+ homeReady=true;homeIssue="";
  state.me=me[0];if(!textDevice&&!textDeviceJob)void refreshTextSetup();state.profiles=new Map((profiles||[]).map(p=>[p.id,p]));state.profiles.set(owner,state.me);
  state.friendships=friendships||[];state.blocks=blocks||[];state.conversations=chats||[];pruneChatSnapshots(state.members,members||[],state.conversations);state.members=members||[];
  if(state.view==="chat"&&state.chat?.kind==="group"&&!state.members.some(m=>m.conversation_id===state.chat.id&&m.user_id===owner&&m.status==="accepted")){state.chat=null;state.messages=[];state.view="";hideSheet();closeViewer();render();toast("You’re no longer in this group.");}
  if(initial){bootLoading=false;render();}
  const ids=allowedChats().map(c=>c.id);
  const recent=ids.length?await getMessages({conversation_id:"in.("+ids.join(",")+")",order:"created_at.desc",limit:"200"},"id,conversation_id,sender_id,body,kind,created_at,mention_ids"):[];
- if(uid()!==owner)return;
+ if(!current())return;
  queueChatPreloads(recent);
  const flickIds=(recent||[]).filter(m=>m.flick).map(m=>m.id);
  const [secondary,opens]=await Promise.all([extra,flickIds.length?api.get("flick_opens",{select:"message_id,user_id,opened_at",message_id:"in.("+flickIds.join(",")+")"}).catch(()=>state.opens):[]]);
- if(uid()!==owner)return;
+ if(!current())return;
  const [posts,clips,reactions,calls,callMembers,sparks,views]=secondary;
  state.posts=[...(posts||[]).filter(p=>p.kind!=="clip"),...(clips||[]).filter(p=>p.kind==="clip")];state.reactions=reactions||[];state.calls=calls||[];state.callMembers=callMembers||[];state.opens=opens||[];state.sparks=new Map((sparks||[]).map(x=>[x.conversation_id,x]));state.views=views||[];
  noticeIncoming(recent||[]);
@@ -666,8 +674,11 @@ function poll(){
  if(!window.RelayNative&&webNotificationsEnabled())void registerWebPush(false).catch(()=>{});
  clearInterval(typingInterval);typingInterval=setInterval(()=>{void checkMentions();void pollTyping();void checkTypingNotices();},1600);
  clearInterval(chatPoll);chatPoll=setInterval(()=>{if(uid()&&!document.hidden&&state.view==="chat")void loadChat().catch(()=>{});},2400);
- clearInterval(state.poll);state.poll=setInterval(async()=>{if(!uid()||state.loading||document.hidden)return;state.loading=true;try{await loadHome();updateIncoming();if(state.view==="chat"){updateCallBanner();const visible=visibleChatMessages(),last=visible.find(m=>m.id===C.latestReceiptMessageId(visible,uid()));if(last&&!last.localStatus){const host=$("msg-"+last.id)?.nextElementSibling;const receipt=host?.querySelector(".read-receipt"),next=readReceipt(last,last.id);if(receipt&&next)receipt.outerHTML=next;else if(host&&next)host.insertAdjacentHTML("beforeend",next);}}else if(!state.modal&&!state.view&&state.tab==="chats"&&!callsController.active&&incomingCall())updateIncoming();}catch(e){if(!api.session){stopSession();authScreen();}}finally{state.loading=false;}},8000);
+ clearInterval(state.poll);state.poll=setInterval(async()=>{if(!uid()||state.loading||document.hidden||(callsController.active&&Date.now()-homeAt<24000))return;state.loading=true;try{await loadHome();updateIncoming();if(state.view==="chat"){updateCallBanner();const visible=visibleChatMessages(),last=visible.find(m=>m.id===C.latestReceiptMessageId(visible,uid()));if(last&&!last.localStatus){const host=$("msg-"+last.id)?.nextElementSibling;const receipt=host?.querySelector(".read-receipt"),next=readReceipt(last,last.id);if(receipt&&next)receipt.outerHTML=next;else if(host&&next)host.insertAdjacentHTML("beforeend",next);}}else if(!state.modal&&!state.view&&state.tab==="chats"&&!callsController.active&&incomingCall())updateIncoming();}catch(e){if(!api.session){stopSession();authScreen();}}finally{state.loading=false;}},8000);
 }
+function refreshHomeOnReturn(){if(uid()&&state.me&&!document.hidden&&!callsController.active&&(homeIssue||Date.now()-homeAt>8000))void loadHome(true).catch(()=>{});}
+window.addEventListener("online",refreshHomeOnReturn);
+document.addEventListener("visibilitychange",refreshHomeOnReturn);
 function incomingCall(){return state.calls.find(c=>c.creator!==uid()&&Date.now()-new Date(c.created_at).getTime()<120000&&!state.callMembers.find(m=>m.call_id===c.id&&["declined","left"].includes(m.state)));}
 function incomingHtml(){const c=incomingCall();if(!c||callsController.active)return"";const conv=state.conversations.find(x=>x.id===c.conversation_id);return '<div class="pending-banner"><div class="row">'+avatar(profile(c.creator))+'<div class="grow"><b>'+esc(titleFor(conv))+'</b><div class="muted">Incoming '+esc(c.mode)+' call</div></div>'+btn("decline-call","Decline","end","danger",c.id)+btn("join-call","Accept","phone","primary",c.id)+'</div></div>';}
 function updateIncoming(){const el=$("incoming-banner");if(el)el.innerHTML=incomingHtml();const c=incomingCall();if(!c){if(state.modal==="ring")hideSheet();incomingShown=null;return;}if(!state.modal&&!callsController.active&&incomingShown!==c.id)incomingCallSheet(c);}
@@ -732,7 +743,7 @@ function chatHome(){
  const hot=[];
  const rest=ordered.filter(c=>!hot.includes(c)&&pass(c));
  let tip=false;try{tip=state.v2&&!localStorage.getItem("relay-spark-tip")&&state.sparks.size===0;}catch{}
- return '<div class="screen home c2home">'+c2top()+'<div class="content">'+chips+'<div id="incoming-banner">'+incomingHtml()+'</div>'+pendingGroups().map(c=>'<div class="pending-banner"><b>'+esc(c.name)+'</b><div class="muted" style="margin:4px 0 10px">Group invitation</div><div class="row"><button class="btn inline" data-action="accept-group" data-id="'+c.id+'">Join</button><button class="btn secondary inline" data-action="decline-group" data-id="'+c.id+'">Decline</button></div></div>').join("")+(hot.length?'<div class="hots2">'+hot.map(hotCard).join("")+'</div>':"")+(f==="all"?gemmaChatRow():"")+(ordered.length?(rest.length?'<div class="c2list">'+rest.map(chatRow).join("")+'</div>':(f!=="all"?'<div class="muted filter-empty">Nothing here yet.</div>':"")):empty("chat","No chats yet","Add a friend by username, then send them a Flick.","tab-friends","Add friends"))+'<button class="ghost-new" data-action="new-chat">'+icon("edit",true)+' New chat or group</button></div>'+nav()+'</div>';
+ return '<div class="screen home c2home">'+c2top()+'<div class="content">'+chips+'<div class="home-connection row" id="home-connection" '+(homeIssue?'':'hidden')+'><span>'+esc(homeIssue)+'</span><button class="text-action" data-action="retry-home">Retry</button></div><div id="incoming-banner">'+incomingHtml()+'</div>'+pendingGroups().map(c=>'<div class="pending-banner"><b>'+esc(c.name)+'</b><div class="muted" style="margin:4px 0 10px">Group invitation</div><div class="row"><button class="btn inline" data-action="accept-group" data-id="'+c.id+'">Join</button><button class="btn secondary inline" data-action="decline-group" data-id="'+c.id+'">Decline</button></div></div>').join("")+(hot.length?'<div class="hots2">'+hot.map(hotCard).join("")+'</div>':"")+(f==="all"?gemmaChatRow():"")+(ordered.length?(rest.length?'<div class="c2list">'+rest.map(chatRow).join("")+'</div>':(f!=="all"?'<div class="muted filter-empty">Nothing here yet.</div>':"")):(homeReady&&!homeIssue?empty("chat","No chats yet","Add a friend by username, then send them a Flick.","tab-friends","Add friends"):empty("chat","Loading your chats","Reconnect to refresh your conversations.","retry-home","Retry")))+'<button class="ghost-new" data-action="new-chat">'+icon("edit",true)+' New chat or group</button></div>'+nav()+'</div>';
 }
 function friendsScreen(){
  const incoming=state.friendships.filter(f=>f.status==="pending"&&f.recipient===uid()),outgoing=state.friendships.filter(f=>f.status==="pending"&&f.requester===uid());
@@ -1175,9 +1186,9 @@ const callsController=new RelayCalls(api,RELAY_CONFIG,{
    const full=state.view==="call";if(full)restoreCallReturn();state.callReturn=null;removeCallSurface();if(state.me)render();
   }
  },
- local:s=>{state.localCallStream=s;updateCallTile(uid(),s,"local");updateCallControls();},
- remote:(id,s,status)=>{const before=state.remoteStreams.get(id)?.status;if(status==="connected"&&before!==status)callNotice="";state.remoteStreams.set(id,{s,status});updateCallTile(id,s,status);updateCallControls();updateCallStatus();},
- remove:id=>{state.remoteStreams.delete(id);const el=callSurface()?.querySelector('[data-peer="'+id+'"]');if(el){if(callConversation()?.kind==="group")el.remove();else resetCallTile(el);}if(callFocus===id)callFocus=null;updateCallLayout();updateCallStatus();},
+ local:s=>{state.localCallStream=s;updateCallTile(callsController.uid,s,"local");updateCallControls();},
+ remote:(id,s,status)=>{if(!callsController.active||!C.validUUID(id)||id===callsController.uid||!callsController.peers.has(id))return;const before=state.remoteStreams.get(id)?.status;if(status==="connected"&&before!==status)callNotice="";state.remoteStreams.set(id,{s,status});updateCallTile(id,s,status);updateCallControls();updateCallStatus();},
+ remove:id=>{state.remoteStreams.delete(id);for(const el of callSurface()?.querySelectorAll(".call-person")||[]){if(el.dataset.peer!==id)continue;if(callConversation()?.kind==="group")el.remove();else resetCallTile(el);}if(callFocus===id)callFocus=null;updateCallLayout();updateCallStatus();},
  participants:()=>updateCallStatus(),
  error:e=>{callNotice=e.message||"Connecting…";updateCallStatus();},
  title:a=>titleFor(state.conversations.find(c=>c.id===a.conversation))
@@ -1213,7 +1224,7 @@ async function loadGifs(q){const grid=$("gif-grid");if(!grid)return;if(!GIPHY_KE
 async function sendGif(i){const g=gifList[+i],cid=state.chat?.id;if(!g||!cid)return;hideSheet();toast("Sending GIF…");const r=await fetch(g.send);if(!r.ok)throw Error("Couldn’t download that GIF.");const b=await r.blob();const type=/webp/.test(b.type)||/\.webp/.test(g.send)?"image/webp":b.type;await sendFile(new File([b],"gif."+(type==="image/webp"?"webp":"gif"),{type}),cid,false,true);hap("tick");}
 document.addEventListener("input",e=>{if(e.target.id==="gif-q"){clearTimeout(gifTimer);const q=e.target.value.trim();gifTimer=setTimeout(()=>void loadGifs(q),350);}});
 function callConversation(){return state.conversations.find(c=>c.id===callsController.active?.conversation);}
-function callPeerId(c=callConversation()){return c?.kind==="direct"?state.members.find(m=>m.conversation_id===c.id&&m.user_id!==uid()&&m.status==="accepted")?.user_id:null;}
+function callPeerId(c=callConversation()){return c?.kind==="direct"?state.members.find(m=>m.conversation_id===c.id&&m.user_id!==callsController.uid&&m.status==="accepted")?.user_id:null;}
 function callIcon(g,off=false){return icon(g)+(off?'<span class="call-icon-slash" aria-hidden="true"></span>':"");}
 function callControl(action,label,g,{on=false,off=false,end=false}={}){
  return '<button type="button" class="call-control'+(on?" on":"")+(end?" end":"")+'" data-action="'+action+'" aria-label="'+esc(label)+'"'+(end?"":' aria-pressed="'+Boolean(on)+'"')+'><span class="iconbtn">'+callIcon(g,off)+'</span><span class="call-control-label">'+esc(label)+'</span></button>';
@@ -1234,8 +1245,8 @@ setInterval(()=>{if(callsController.active&&state.view==="call"&&prefs.callStyle
 function callTile(id,label,local=false){return '<div class="call-tile call-person'+(local?" local-person":"")+'" data-peer="'+esc(id)+'" data-action="call-focus" data-id="'+esc(id)+'" role="button" tabindex="0" aria-label="Focus '+esc(label)+' camera"><div class="call-avatar-wrap">'+avatar(profile(id),"xl")+'</div><video playsinline autoplay muted></video>'+(local?"":'<audio autoplay playsinline></audio>')+'<span class="call-mute-indicator" hidden aria-label="Microphone muted">'+callIcon("mic",true)+'</span><div class="call-tile-caption"><b>'+esc(label)+'</b><span class="call-tile-state">'+(local?"You":"Connecting…")+'</span></div></div>';}
 function ownerCallMenu(){if(!state.isOwner||!callsController.active)return;const peers=[...callsController.peers.keys()];sheet("Moderate call",'<p class="muted">Mute a participant for everyone in this call. Allowing their mic again does not turn it on; they must unmute themselves.</p>'+peers.map(id=>'<div class="user-row">'+avatar(profile(id),"s")+'<div class="grow"><b>'+esc(display(profile(id)))+'</b><small>'+ (callsController.ownerMutes.has(id)?"Muted by owner":"In call")+'</small></div><button class="btn secondary inline" data-action="owner-mute-peer" data-id="'+esc(id)+'">'+(callsController.ownerMutes.has(id)?"Allow mic":"Mute")+'</button></div>').join("")+(!peers.length?'<p>No other participants yet.</p>':""),"call-owner-menu");}
 function callScreen(){
- const c=callConversation(),group=c?.kind==="group",peer=callPeerId(c),ids=[...state.remoteStreams.keys()],mode=callsController.active?.mode||"voice",name=titleFor(c)||"Relay call",video=mode==="video"||!!callsController.videoTrack;
- const grid=group?callTile(uid(),"You",true)+ids.map(id=>callTile(id,display(profile(id)))).join(""):(peer?callTile(peer,display(profile(peer))):"")+callTile(uid(),"You",true);
+ const c=callConversation(),group=c?.kind==="group",peer=callPeerId(c),ids=[...new Set(state.remoteStreams.keys())].filter(id=>C.validUUID(id)&&id!==callsController.uid&&callsController.peers.has(id)),mode=callsController.active?.mode||"voice",name=titleFor(c)||"Relay call",video=mode==="video"||!!callsController.videoTrack;
+ const grid=group?callTile(callsController.uid,"You",true)+ids.map(id=>callTile(id,display(profile(id)))).join(""):(peer?callTile(peer,display(profile(peer))):"")+callTile(callsController.uid,"You",true);
  return '<div id="relay-call-surface" class="screen call-screen call-refresh '+(group?"group-call":video?"video-call":"voice-call")+'" data-call-id="'+esc(callsController.active?.id||"")+'" aria-label="Active call"><header class="relay-call-head">'+btn("call-minimize","Minimize call","back","call-head-btn")+'<div class="grow"><b>'+esc(name)+'</b><small id="call-mode-label">'+(group?"Group call":video?"Video call":"Voice call")+'</small></div>'+btn("call-menu","Call options","more","call-head-btn")+'</header><div class="call-mini-head"><span class="call-mini-live"><i></i><span id="mini-call-time">00:00</span></span><button type="button" data-action="call-expand" class="call-mini-expand" aria-label="Return to call">↗</button></div><div class="call-status-line"><span id="call-count" class="call-state-chip">Connecting</span><time id="call-time">00:00</time></div><div class="call-stage"><div id="call-grid" class="call-grid">'+grid+'</div></div><div class="call-mini-footer"><button class="call-mini-title" type="button" data-action="call-expand">'+esc(name)+'</button><button type="button" class="call-mini-end" data-action="leave-call" aria-label="End call">'+icon("end",true)+'</button></div><div id="call-texts" class="call-texts" aria-live="polite"></div><div class="call-feedback"><span id="call-status" role="status">Waiting for friends…</span><button class="call-reconnect" data-action="call-reconnect" hidden>Reconnect</button><button class="call-reconnect" data-action="call-enable-audio" hidden>Enable audio</button></div><div class="call-extras"><button class="call-flip" data-action="call-flip" hidden>'+icon("flip",true)+' Flip camera</button><button class="call-filter-pill" data-action="call-filters" hidden>✦ Effects</button><button class="call-share-pill" data-action="call-share" hidden>Share screen</button><button class="call-pip-pill" data-action="call-pip">PiP</button></div><div class="call-controls" id="relay-call-controls">'+callControls()+'</div></div>';
 }
 function resetCallTile(tile){tile.classList.remove("video","call-connected","reconnecting");for(const media of tile.querySelectorAll("video,audio")){media.pause();media.srcObject=null;}const status=tile.querySelector(".call-tile-state");if(status)status.textContent="Waiting…";}
@@ -1249,9 +1260,17 @@ function syncCallMedia(element,tracks,muted){
  if(tracks.length&&element.paused)element.play().catch(()=>{if(!muted&&callsController.active){callAudioBlocked=true;updateCallStatus();}});
 }
 function updateCallTile(id,stream,status){
- const root=callSurface();if(!root||!callsController.active)return;
- let tile=root.querySelector('[data-peer="'+id+'"]');if(!tile&&$("call-grid")){$("call-grid").insertAdjacentHTML("beforeend",callTile(id,display(profile(id))));tile=root.querySelector('[data-peer="'+id+'"]');}if(!tile)return;
- const local=id===uid(),videoTracks=(stream?.getVideoTracks()||[]).filter(t=>t.readyState!=="ended"),audioTracks=(stream?.getAudioTracks()||[]).filter(t=>t.readyState!=="ended");
+ const root=callSurface();if(!root||!callsController.active||!C.validUUID(id))return;
+ const self=callsController.uid;
+ if((id===self&&status!=="local")||(id!==self&&!callsController.peers.has(id)))return;
+ const grid=root.querySelector("#call-grid");if(!grid)return;
+ // One tile per account; prune any old duplicate nodes even after repeated track events.
+ const matches=[...grid.querySelectorAll(".call-person")].filter(t=>t.dataset.peer===id);
+ let tile=matches.find(t=>t.classList.contains("local-person")===(id===self));
+ for(const old of matches)if(old!==tile){resetCallTile(old);old.remove();}
+ if(!tile){grid.insertAdjacentHTML("beforeend",callTile(id,id===self?"You":display(profile(id)),id===self));tile=[...grid.querySelectorAll(".call-person")].find(t=>t.dataset.peer===id);}
+ if(!tile)return;
+ const local=id===callsController.uid,videoTracks=(stream?.getVideoTracks()||[]).filter(t=>t.readyState!=="ended"),audioTracks=(stream?.getAudioTracks()||[]).filter(t=>t.readyState!=="ended");
  syncCallMedia(tile.querySelector("video"),videoTracks,true);
  if(!local)syncCallMedia(tile.querySelector("audio"),audioTracks,callsController.ownerMutes.has(id));
  const isMuted=local?callsController.muted:callsController.ownerMutes.has(id)||stream?.micMuted===true;tile.classList.toggle("peer-muted",isMuted);const muteLabel=tile.querySelector(".call-mute-indicator");if(muteLabel){muteLabel.hidden=!isMuted;muteLabel.setAttribute("aria-label",callsController.ownerMutes.has(id)?"Muted by call moderator":"Microphone muted");}
@@ -1268,10 +1287,11 @@ function callLayoutSelection(ids,videoIds,localId,chosen,group,mini){
 }
 function updateCallLayout(){
  const root=callSurface();if(!root)return;
+ const seen=new Set();for(const t of root.querySelectorAll(".call-person")){const id=t.dataset.peer;if(!C.validUUID(id)||seen.has(id)||(id===callsController.uid&&!t.classList.contains("local-person"))){resetCallTile(t);t.remove();}else seen.add(id);}
  const group=root.classList.contains("group-call"),tiles=[...root.querySelectorAll(".call-person")],mini=root.classList.contains("call-minimized");
  const video=root.classList.contains("video-call")||group&&tiles.some(t=>t.classList.contains("video"));
  const ids=tiles.map(t=>t.dataset.peer),videoIds=tiles.filter(t=>t.classList.contains("video")).map(t=>t.dataset.peer);
- const {primary,miniPrimary}=callLayoutSelection(ids,videoIds,uid(),callFocus,group,mini);
+ const {primary,miniPrimary}=callLayoutSelection(ids,videoIds,callsController.uid,callFocus,group,mini);
  root.classList.toggle("group-focused",group&&!!primary&&!mini);root.classList.toggle("mini-voice",mini&&!video);
  for(const tile of tiles){
   const id=tile.dataset.peer,main=id===primary;tile.classList.toggle("call-main-tile",main);tile.classList.toggle("call-small-tile",!main&&!!primary);tile.classList.toggle("mini-primary",id===miniPrimary);
@@ -1297,11 +1317,11 @@ function updateCallControls(){
 }
 function updateCallStatus(){
  const root=callSurface();if(!root||!callsController.active)return;
- const rem=[...state.remoteStreams.values()],connected=rem.filter(x=>x.status==="connected").length,failed=rem.some(x=>["failed","disconnected"].includes(x.status));
- const status=$("call-count");if(status){status.textContent=failed?"Reconnecting…":connected?(callConversation()?.kind==="group"?(connected+1)+" connected":"Connected"):"Connecting…";status.classList.toggle("connected",!failed&&connected>0);status.classList.toggle("reconnecting",failed);}
+ const rem=[...state.remoteStreams].filter(([id])=>id!==callsController.uid&&callsController.peers.has(id)).map(([,v])=>v),connected=rem.filter(x=>x.status==="connected").length,failed=rem.some(x=>["failed","disconnected"].includes(x.status));
+ const status=$("call-count");if(status){status.textContent=connected?(callConversation()?.kind==="group"?(connected+1)+" of "+(rem.length+1)+" connected":"Connected"):failed?"Reconnecting…":"Connecting…";status.classList.toggle("connected",connected>0);status.classList.toggle("reconnecting",failed&&connected===0);}
  const timer=$("call-time"),s=Math.max(0,Math.floor((Date.now()-callsController.startedAt)/1000)),time=String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0");if(timer)timer.textContent=time;
  const miniTimer=$("mini-call-time");if(miniTimer)miniTimer.textContent=failed?"Reconnecting":time;
- const feedback=$("call-status");if(feedback)feedback.textContent=callAudioBlocked?"Tap Enable audio if you can’t hear your friend.":failed?"Trying to restore the connection…":callNotice||(!rem.length?"Waiting for friends…":connected?"":"Connecting media…");
+ const feedback=$("call-status");if(feedback)feedback.textContent=callAudioBlocked?"Tap Enable audio if you can’t hear your friend.":failed?(connected?"Reconnecting other participants…":"Trying to restore the connection…"):callNotice||(!rem.length?"Waiting for friends…":connected?"":"Connecting media…");
  const retry=root.querySelector('[data-action="call-reconnect"]');if(retry)retry.hidden=!failed&&!rem.some(x=>x.status==="connecting")&&!callNotice;
  const audio=root.querySelector('[data-action="call-enable-audio"]');if(audio)audio.hidden=!callAudioBlocked&&!/audio interrupted|microphone disconnected/i.test(callNotice);
 }
@@ -1356,7 +1376,7 @@ function syncCallSurface(){
  const mini=state.view!=="call";
  root.classList.toggle("call-minimized",mini);root.classList.toggle("call-full",!mini);
  if(!mini){root.style.removeProperty("left");root.style.removeProperty("top");}
- if(state.localCallStream)updateCallTile(uid(),state.localCallStream,"local");
+ if(state.localCallStream)updateCallTile(callsController.uid,state.localCallStream,"local");
  for(const [id,o]of state.remoteStreams)updateCallTile(id,o.s,o.status);
  updateCallControls();updateCallStatus();if(mini)positionMiniCall();
 }
@@ -1426,9 +1446,9 @@ function renderInner(){
  else{app.innerHTML=state.tab==="activity"?activityScreen():state.tab==="friends"?friendsScreen():state.tab==="moments"?momentsScreen():state.tab==="profile"?profileScreen():chatHome();hydrate();if(state.tab==="profile"&&state.myPhotos==null&&!state.loadingPhotos){state.loadingPhotos=true;loadMyPhotos().finally(()=>{state.loadingPhotos=false;});}}
 }
 function selectTab(tab){if(callsController.active&&tab==="camera"){toast("Your camera is in use by the call.");return;}const changed=tab!==state.tab||!!state.view;stopTyping();if(changed){document.activeElement?.blur?.();hap("tick");}cancelVoice();hideSheet();if(tab!=="camera")stopCamera();if(state.attachment||preparingShot)clearAttachment();state.quickTarget=null;state.view="";state.tab=tab;render();if(tab==="activity"){activityAt=0;void refreshActivity();}if(changed){const sc=document.scrollingElement;if(sc)sc.scrollTop=0;}}
-function stopSession(){activityComments=[];activityAt=0;changingClips.clear();sharedClipId=null;stopClips();clipMuted=true;state.isOwner=false;state.ownerId=null;state.isMod=false;state.mods=new Set();modsAt=0;window.__relayOwner=false;applyPrefs();clearInterval(chatPoll);homeJob=null;chatLoadJob=null;chatLoadCid=null;chatRawSignature="";chatAuxAt=0;textDirectoryCache.clear();textDirectoryInflight.clear();chatSnapshots.clear();chatRawRequests.clear();preloadEpoch++;preloadOwner=null;preloadRequested=[];preloadRunning=false;pendingTextRows.clear();clearInterval(gemmaTimer);gemmaTimer=null;gemmaRows=[];gemmaRequest=null;gemmaRecent=false;gemmaSnapshot="";window.RelayNative?.clearGemmaResult?.();webPushRegistered=false;pushEndpoint="";textDevice=null;textDeviceJob=null;textDeviceUser=null;textPolicy=null;pendingTrust=null;legacyHistory=false;replyDraft=null;messageReactions=[];pinnedMessage=null;sharedWall=null;wallSeq++;stopTyping();clearInterval(typingInterval);noticeIds.clear();mentionNoticeIds.clear();mentionInbox.clear();noticeReady=false;typingNoticeSeen.clear();typingNoticeAt=0;state.myPhotos=null;state.person=null;cancelVoice();clearInterval(state.poll);stopCamera();clearAttachment();state.me=null;state.chat=null;state.profiles.clear();state.friendships=[];state.blocks=[];state.conversations=[];state.members=[];state.posts=[];state.reactions=[];state.calls=[];state.callMembers=[];state.opens=[];state.views=[];state.latest.clear();state.unread.clear();state.unopened.clear();state.sparks.clear();state.messages=[];state.lastHomeKey="";state.view="";state.tab=launchTab();state.authStage="welcome";hideSheet();if(callsController.active)void callsController.leave(false);}
+function stopSession(){homeReady=false;homeIssue="";homeAt=0;activityComments=[];activityAt=0;changingClips.clear();sharedClipId=null;stopClips();clipMuted=true;state.isOwner=false;state.ownerId=null;state.isMod=false;state.mods=new Set();modsAt=0;window.__relayOwner=false;applyPrefs();clearInterval(chatPoll);homeJob=null;chatLoadJob=null;chatLoadCid=null;chatRawSignature="";chatAuxAt=0;textDirectoryCache.clear();textDirectoryInflight.clear();chatSnapshots.clear();chatRawRequests.clear();preloadEpoch++;preloadOwner=null;preloadRequested=[];preloadRunning=false;pendingTextRows.clear();clearInterval(gemmaTimer);gemmaTimer=null;gemmaRows=[];gemmaRequest=null;gemmaRecent=false;gemmaSnapshot="";window.RelayNative?.clearGemmaResult?.();webPushRegistered=false;pushEndpoint="";textDevice=null;textDeviceJob=null;textDeviceUser=null;textPolicy=null;pendingTrust=null;legacyHistory=false;replyDraft=null;messageReactions=[];pinnedMessage=null;sharedWall=null;wallSeq++;stopTyping();clearInterval(typingInterval);noticeIds.clear();mentionNoticeIds.clear();mentionInbox.clear();noticeReady=false;typingNoticeSeen.clear();typingNoticeAt=0;state.myPhotos=null;state.person=null;cancelVoice();clearInterval(state.poll);stopCamera();clearAttachment();state.me=null;state.chat=null;state.profiles.clear();state.friendships=[];state.blocks=[];state.conversations=[];state.members=[];state.posts=[];state.reactions=[];state.calls=[];state.callMembers=[];state.opens=[];state.views=[];state.latest.clear();state.unread.clear();state.unopened.clear();state.sparks.clear();state.messages=[];state.lastHomeKey="";state.view="";state.tab=launchTab();state.authStage="welcome";hideSheet();if(callsController.active)void callsController.leave(false);}
 function startupShell(error=""){app.innerHTML='<div class="screen home"><header class="topbar"><h1>Chats</h1></header><div class="content">'+(error?'<div class="empty"><b>Could not load chats</b><p>'+esc(error)+'</p><button class="btn" data-action="retry-startup">Retry</button><button class="text-action" data-action="startup-signout">Sign out</button></div>':'<div class="startup-loading" role="status"><span class="camera-spinner"></span><span>Loading chats…</span></div>')+'</div></div>';}
-async function boot(){if(oauthBoot())return;if(api.restore()||api.session){bootLoading=true;startupShell();try{await afterSignIn();if(!state.me)return;return;}catch(e){bootLoading=false;if(state.me){poll();toast(e.message);return;}if(!api.session||/not a registered Relay account/i.test(e.message)){api.clear();authScreen();return;}startupShell(e.message);return;}}authScreen();}
+async function boot(){if(oauthBoot())return;if(api.restore()||api.session){bootLoading=true;startupShell();try{await afterSignIn();if(!state.me)return;return;}catch(e){bootLoading=false;if(state.me){poll();toast(e.message);return;}if(!api.session){authScreen();return;}startupShell(e.message);return;}}authScreen();}
 function back(){stopTyping();cancelVoice();if(viewer){closeViewer();syncNativeBack();return true;}if(state.modal){hideSheet();return true;}if(state.view==="settings"&&state.settingsPage){state.settingsPage="";render();window.scrollTo(0,0);return true;}if(state.view==="call"){minimizeCall();return true;}if(state.view==="avatar"){state.view=state.avatarReturn||"";state.avatarReturn=null;render();return true;}if(state.view==="update"){hap("tick");return true;}if(state.view==="person"){state.view=state.personReturn?.view||"";state.chat=state.personReturn?.chat||state.chat;state.personReturn=null;state.person=null;render();return true;}if(state.view==="share"){clearAttachment();state.view="";state.tab="camera";render();return true;}if(!state.me&&state.authStage==="form"){state.authStage="welcome";authScreen();return true;}if(state.view){state.view="";state.chat=null;render();return true;}if(state.tab!=="chats"){selectTab("chats");return true;}return false;}
 window.RelayBack=back;
 async function handleNativeChat(){
@@ -1566,7 +1586,7 @@ document.addEventListener("submit",e=>{
    if(!C.validName(username))throw new Error("Username: 3–24 letters, numbers or underscores.");
    if(state.authMode==="register"){await api.register({username,password,display_name:String(data.get("display_name")).trim(),age_confirmed:data.get("age")!==null});}
    else await api.login(username,password);
-   try{await loadHome(true);if(!state.view)render();poll();void handleNativeCall();void handleNativeChat();}catch(e){if(!state.me){if(!api.session||/not a registered Relay account/i.test(e.message))api.clear();else{startupShell(e.message);return;}}else poll();throw e;}
+   try{await loadHome(true);if(!state.view)render();poll();void handleNativeCall();void handleNativeChat();}catch(e){if(!state.me){if(!api.session)api.clear();else{startupShell(e.message);return;}}else poll();throw e;}
   }
   else if(form.id==="gemma-form"){const q=String(data.get("question")||"").trim();if(!q||gemmaRequest||gemmaState.busy)return;const id=crypto.randomUUID();if(!window.RelayNative?.askGemma?.(id,q))throw new Error("Gemma is not ready. Try again.");gemmaRequest=id;gemmaRows.push({mine:true,text:q});gemmaRecent=true;gemmaState=getGemmaStatus();render();}
   else if(form.id==="friend-search"){await peopleSearch(String(data.get("username")),true);}
@@ -1595,7 +1615,7 @@ document.addEventListener("click",e=>{
  if(callsController.active&&["quick-camera","flick-friend","start-voice","start-video","person-call","join-call"].includes(a)){if(["start-voice","start-video","person-call","join-call"].includes(a)){expandCall();}else toast("Camera is in use by the active call.");return;}
  if(["open-chat","open-flick","view-moment","quick-camera","new-chat","filter","moment-filter","start-voice","start-video","join-call","toggle-ringer","friend-profile","chat-search"].includes(a))hap(a==="open-flick"||a==="view-moment"?"tap":"tick");
  if(a==="send-share"||a==="accept-friend"||a==="request-friend")hap("confirm");if(a==="leave-call"||a==="decline-call")hap("long");
- if(a==="retry-startup"){void boot();return;}if(a==="startup-signout"){api.clear();stopSession();authScreen();return;}if(a==="retry-message"){const m=pendingTextRows.get(id);if(m?.localStatus==="failed")void deliverQueuedText(m);return;}
+ if(a==="retry-home"){void loadHome(true).then(render).catch(e=>toast(e.message));return;}if(a==="retry-startup"){void boot();return;}if(a==="startup-signout"){api.clear();stopSession();authScreen();return;}if(a==="retry-message"){const m=pendingTextRows.get(id);if(m?.localStatus==="failed")void deliverQueuedText(m);return;}
  if(a==="gemma-open"){openGemma();return;}
  if(a==="gemma-hide"){gemmaRecent=false;hideSheet();if(state.view==="gemma")state.view="";render();return;}
  if(a==="gemma-terms"||a==="gemma-policy"){window.RelayNative?.openGemmaTerms?.(a==="gemma-policy");return;}
@@ -1676,7 +1696,7 @@ if(a==="update-browser"){try{window.RelayNative.openReleasePage();}catch{}return
    case "start-voice":case "start-video":await callsController.start(state.chat.id,a==="start-voice"?"voice":"video");break;
    case "join-call":{try{window.RelayNative?.dismissRinging?.(id);}catch{}const c=state.calls.find(x=>x.id===id);if(!c)throw new Error("Call ended.");hideSheet();await callsController.join(c.id,c.conversation_id,c.mode,true);break;}
    case "decline-call":try{window.RelayNative?.dismissRinging?.(id);}catch{}hideSheet();await callsController.decline(id);await refreshAndRender();break;
-   case "mute-call":callsController.toggleMute();updateCallControls();updateCallTile(uid(),state.localCallStream,"local");break;
+   case "mute-call":callsController.toggleMute();updateCallControls();updateCallTile(callsController.uid,state.localCallStream,"local");break;
    case "video-call-toggle":await callsController.toggleVideo();updateCallControls();break;
    case "call-share":hideSheet();if(!navigator.mediaDevices?.getDisplayMedia&&!callsController.shareTrack){sheet("Screen sharing",'<p>This version of your device does not expose screen capture to Relay. You can still view a friend’s shared screen. Share from a supported desktop or iPhone browser version.</p>');break;}await callsController.toggleShare();updateCallControls();break;
    case "call-flip":await callsController.flipCamera();updateCallControls();break;

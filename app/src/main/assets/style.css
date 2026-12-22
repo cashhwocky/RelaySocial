@@ -1340,3 +1340,8 @@ html[data-style=default] .you2:not(.is-mod) .splash-bg,html[data-style=default] 
 .call-mute-indicator{position:absolute;right:9px;top:9px;z-index:5;width:28px;height:28px;border:1px solid #ffffff22;border-radius:50%;background:#231a1dec;color:#ff8b9e;display:grid;place-items:center;pointer-events:none}
 .call-mute-indicator .icon{width:15px;height:15px}.call-mute-indicator .call-icon-slash{width:18px;height:2px;color:#ff859b;box-shadow:none}
 .call-mute-indicator[hidden]{display:none!important}
+
+/* A network failure is not an empty inbox. Keep the existing conversation list visible. */
+.home-connection{padding:9px 12px;margin:8px 0;border-radius:12px;background:var(--surface-2,#242429);color:var(--muted,#aaa);gap:12px;font-size:12px;line-height:1.4}
+.home-connection[hidden]{display:none}
+.home-connection span{flex:1}
