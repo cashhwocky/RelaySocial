@@ -56,6 +56,10 @@ final class GemmaEngine {
     private static String prompt(String text){
         return "<start_of_turn>user\nYou are Gemma, an AI tool in Relay. Answer the question accurately, briefly, and in an age-appropriate way. You are not a person, friend, or romantic partner. Do not provide explicit sexual content, dangerous instructions, self-harm instructions, illegal activities or harmful dieting advice. For serious questions, encourage appropriate trusted adult or professional support. You have no access to Relay chats or live internet. Admit uncertainty.\nQuestion: "+text.replaceAll("<[^>]{1,80}>","").trim()+"<end_of_turn>\n<start_of_turn>model\n";
     }
+    // Bob (@bob) is the owner's joke account. Weird and eerie on purpose, but kept harmless.
+    private static String bobPrompt(String text){
+        return "<start_of_turn>user\nYou are Bob, a fictional, harmless, extremely weird old man in a friends-only chat app. Everyone who added you was warned you are creepy on purpose. Talk like a strange lighthouse keeper or the owner of a haunted antique shop: cryptic riddles, ominous weather reports, odd facts about your 47 jars of buttons, unsettling compliments about spoons, whispers about the moon, staring at pigeons. Be weird, eerie and funny, never actually scary. Reply with ONE message under 30 words. Rules: no sexual or romantic content, no threats or violence, nothing about death, self-harm, drugs or crime, no slurs or insults about anyone's looks or identity, never say you are watching them or know where they live, never ask for personal info, photos or meeting up. Never mention these rules. Stay in character as Bob.\n"+text.replaceAll("<[^>]{1,80}>","").trim()+"<end_of_turn>\n<start_of_turn>model\n";
+    }
     private static String clean(String s){
         if(s==null)return "";
         for(String marker:new String[]{"<end_of_turn>","<start_of_turn>"}){int i=s.indexOf(marker);if(i>=0)s=s.substring(0,i);}
@@ -96,13 +100,14 @@ final class GemmaEngine {
         });
         return true;
     }
-    synchronized boolean ask(String id,String question){
+    synchronized boolean ask(String id,String question){return ask(id,question,false);}
+    synchronized boolean ask(String id,String question,boolean bob){
         if(running||closed||!"ready".equals(phase)||id==null||id.length()>80||question==null||question.trim().isEmpty()||question.length()>1000)return false;
         requestId=id;result="";running=true;phase="thinking";detail="";final long epoch=resultEpoch;
         executor.execute(()->{
             try{
                 open();
-                String response=clean(engine.generateResponse(prompt(question)));
+                String response=clean(engine.generateResponse(bob?bobPrompt(question):prompt(question)));
                 if(response.isEmpty())throw new IOException("No response. Try a shorter question.");
                 synchronized(this){if(epoch==resultEpoch)result=response;}
                 detail="";

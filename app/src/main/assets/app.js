@@ -741,8 +741,58 @@ function bobMark(){return '<span class="gemma-mark bob-mark" aria-hidden="true">
 function bobMessage(){let index=Math.floor(Math.random()*BOB_LINES.length);if(index===bobLast)index=(index+1)%BOB_LINES.length;bobLast=index;bobRows.push({mine:false,text:BOB_LINES[index]});if(bobRows.length>80)bobRows.splice(0,bobRows.length-80);}
 function bobSchedule(){clearTimeout(bobTimer);if(!bobEnabled||!state.me)return;bobTimer=setTimeout(()=>{if(!bobEnabled||!state.me)return;if(!document.hidden){bobMessage();bobUnread=state.view!=="bob";if(state.view==="bob"&&!$("bob-input")?.value&&!document.activeElement?.matches("#bob-input"))render();else if(!state.view&&state.tab==="chats")render();}bobSchedule();},(5+Math.random()*5)*60000);}
 function bobBlocked(){try{return localStorage.getItem("relay-bob-blocked-"+uid())==="1";}catch{return false;}}
-function bobChatRow(){if(bobBlocked())return "";return '<div class="crow"><button class="crow-main" data-action="bob-open">'+bobMark()+'<span class="grow"><b>Bob <small class="muted">Bot</small></b><span class="srow">'+(bobEnabled?(bobUnread?"New spooky message":"Fictional spooky chat"):"Optional spooky chat")+'</span></button>'+(bobEnabled?btn("bob-off","Block Bob","x","qcam"):"")+'</div>';}
+function bobChatRow(){return "";return '<div class="crow"><button class="crow-main" data-action="bob-open">'+bobMark()+'<span class="grow"><b>Bob <small class="muted">Bot</small></b><span class="srow">'+(bobEnabled?(bobUnread?"New spooky message":"Fictional spooky chat"):"Optional spooky chat")+'</span></button>'+(bobEnabled?btn("bob-off","Block Bob","x","qcam"):"")+'</div>';}
 function bobScreen(){const top='<header class="chat-head2">'+btn("back","Back","back","flat")+bobMark()+'<span class="grow gemma-title"><b>Bob</b><small>@bob · Fictional bot</small></span>'+(bobEnabled?btn("bob-off","Block Bob","x","gbtn"):"")+'</header>';return '<div class="screen chat-screen chat2 gemma-screen">'+top+(bobEnabled?'<div class="message-list gemma-messages" id="bob-list"><div class="gemma-disclaimer">Bob is a scripted, fictional bot. Messages are local to this app session.</div>'+bobRows.map(m=>'<div class="message-wrap '+(m.mine?"mine":"")+'">'+(!m.mine?bobMark():"")+'<div class="bubble '+(m.mine?"mine":"")+'">'+esc(m.text)+'</div></div>').join("")+'</div><form id="bob-form" class="composer2"><label class="field glassfield"><textarea id="bob-input" name="question" rows="1" maxlength="500" placeholder="Message Bob…"></textarea></label><button class="iconbtn sendbtn" type="submit" aria-label="Send to Bob">'+icon("send")+'</button></form>':'<div class="gemma-setup">'+bobMark()+'<h2>Meet Bob</h2><p>A silly, fictional ghost bot that sends occasional spooky messages while Relay is open. No real friend is impersonated. You can block Bob any time.</p><button class="btn full grad-btn" data-action="bob-on">Enable Bob</button></div>')+'</div>';}
+/* Bob autopilot: runs on a phone signed in as @bob with Gemma installed. Accepts friend requests,
+   replies to new texts and sends a random weird message to each friend every few hours. */
+const BOB_BLOCK=/\b(sex|sexy|nude|naked|kiss|kill|murder|die|dead|death|blood|suicide|cut yourself|drug|address|where you live|watching you|meet me|send (me )?(a )?(pic|photo)|gun|knife|stab|rape|hate you)\b/i;
+let bobAgentTimer=null,bobAgentBusy=false;
+function isBobAccount(){return String(state.me?.username||"").toLowerCase()==="bob";}
+function bobAuto(){try{return localStorage.getItem("relay-bob-auto")!=="0";}catch{return true;}}
+function bobStore(k,v){try{if(v===undefined)return localStorage.getItem("relay-bob-"+k);localStorage.setItem("relay-bob-"+k,String(v));}catch{}return null;}
+function bobFallback(){return BOB_LINES[Math.floor(Math.random()*BOB_LINES.length)];}
+function bobTidy(t){t=String(t||"").replace(/^\s*(bob|model)\s*:\s*/i,"").replace(/^["'“]+|["'”]+$/g,"").replace(/\s+/g," ").trim();if(t.length>240)t=t.slice(0,240).replace(/\s\S*$/,"")+"…";return !t||BOB_BLOCK.test(t)?bobFallback():t;}
+async function bobGenerate(prompt){
+ if(!window.RelayNative?.askBob)return bobFallback();
+ const st=getGemmaStatus();if(st.phase!=="ready"||st.busy)return st.phase==="ready"?null:bobFallback();
+ const id="bob-"+Date.now();if(!window.RelayNative.askBob(id,prompt.slice(0,900)))return null;
+ for(let i=0;i<180;i++){await new Promise(r=>setTimeout(r,700));const s2=getGemmaStatus();if(s2.requestId===id&&!s2.busy){const out=s2.result;window.RelayNative.clearGemmaResult?.();return bobTidy(out);}}
+ return null;
+}
+async function bobAgentTick(){
+ if(bobAgentBusy||!state.me||!isBobAccount()||!bobAuto())return;bobAgentBusy=true;
+ try{
+  // Accept anyone who added Bob.
+  const pending=state.friendships.filter(f=>f.status==="pending"&&f.recipient===uid());
+  for(const f of pending){try{await api.rpc("respond_friend",{p_id:f.id,p_accept:true});}catch{}}
+  if(pending.length){await loadHome(true);if(!state.view)render();}
+  const friends=state.friendships.filter(f=>f.status==="accepted").map(f=>f.requester===uid()?f.recipient:f.requester);
+  for(const fid of friends){
+   let c=directChatWith(fid),now=Date.now();
+   if(!c){try{await api.rpc("create_chat",{p_users:[fid],p_name:""});await loadHome(true);c=directChatWith(fid);}catch{continue;}if(!c)continue;}
+   const raw=await fetchChatRaw(c.id).catch(()=>null);if(!raw)continue;
+   const rows=(await decodeTextRows(c.id,raw,{quiet:true}).catch(()=>[]))||[];
+   const latest=rows.find(m=>m.kind==="text"&&m.body);const name=display(profile(fid))||"friend";
+   const seen=bobStore("seen-"+c.id);
+   if(latest&&seen===null&&now-Date.parse(latest.created_at)>30*60000){bobStore("seen-"+c.id,latest.id);}
+   else    if(latest&&latest.sender_id===fid&&latest.id!==seen){
+    const recent=rows.slice(0,6).reverse().filter(m=>m.kind==="text"&&m.body).map(m=>(m.sender_id===uid()?"Bob":name)+": "+m.body.slice(0,200)).join("\n");
+    const reply=await bobGenerate("Recent chat with "+name+":\n"+recent+"\nWrite Bob's next reply to "+name+".");
+    if(!reply)break;
+    await sendMessage(reply,"text",null,c.id,false);bobStore("seen-"+c.id,latest.id);bobStore("next-"+c.id,now+(2+Math.random()*4)*3600000);continue;
+   }
+   const next=+bobStore("next-"+c.id)||0;
+   if(!rows.length||now>next){
+    if(!next&&rows.length){bobStore("next-"+c.id,now+(1+Math.random()*3)*3600000);continue;}
+    const msg=await bobGenerate(rows.length?"Send "+name+" a random, unprompted, weird message out of nowhere.":"Greet "+name+", who just added you as a friend, in the weirdest way possible.");
+    if(!msg)break;
+    await sendMessage(msg,"text",null,c.id,false);bobStore("next-"+c.id,now+(2+Math.random()*4)*3600000);
+   }
+  }
+ }catch(e){console.warn("Bob",e);}finally{bobAgentBusy=false;}
+}
+function startBobAgent(){clearInterval(bobAgentTimer);bobAgentTimer=setInterval(()=>void bobAgentTick(),25000);setTimeout(()=>void bobAgentTick(),4000);}
+startBobAgent();
 function resetBob(){clearTimeout(bobTimer);bobTimer=null;bobRows=[];bobEnabled=false;bobUnread=false;bobLast=-1;}
 function c2top(){return '<header class="c2top"><h1 class="grow">Chats</h1>'+btn("chat-search","Search","search","gbtn")+'<button class="me-btn" data-action="tab" data-id="profile" aria-label="Your profile"><span class="ring sm"><span>'+avatar(state.me,"s")+'</span></span></button></header>';}
 function chatHome(){
@@ -998,7 +1048,7 @@ function settingsScreen(){const pg=state.settingsPage||"";if(pg&&SETTINGS_TITLES
  return '<div class="screen full settings2">'+header("Settings","",true)+'<div class="content"><button class="s-profile" data-action="edit-profile"><span class="hero-av">'+avatar(state.me,"l")+petBuddy(state.me,"m")+'</span><span class="grow"><b>'+esc(display(state.me))+'</b><small>@'+esc(state.me.username)+' · Edit profile</small></span>'+icon("chev",true)+'</button>'
  +'<button class="plus-card" data-action="settings-page" data-id="look"><span class="plus-badge">'+icon("sparkle")+'</span><span class="grow"><b>Relay+ is free</b><small>Pets, wallpapers, themes & more</small></span>'+icon("chev",true)+'</button>'
  +sgroup("You",[srow("settings-page","look","palette","orange","Look & feel",ACCENT_LABEL[prefs.accent]+(state.isOwner?" · "+(APP_STYLES.find(x=>x[0]===prefs.appStyle)||["","Relay"])[1]+" · "+(DOCK_STYLES.find(x=>x[0]===prefs.dockStyle)||["","Split"])[1]+" dock":" · "+(prefs.base==="graphite"?"Graphite":"AMOLED"))),srow("avatar-pet","","paw","amber","Avatar & pet",pet),srow("pref-choose","launch","home","blue","Open Relay on",(LAUNCH_TABS.find(t=>t[0]===prefs.launch)||["","","Chats"])[2]+" · or hold any dock icon")])
- +sgroup("Chats",[srow("settings-page","chats","chat","violet","Chats","Wallpaper, typing, receipts"),srow("settings-page","alerts","bell","pink","Notifications","Messages, typing, calls"),srow("bob-restore","","chat","gray","Bob",bobBlocked()?"Blocked":"Optional fictional bot"),srow("settings-page","camera","camera","mint","Camera",(prefs.rearFirst?"Back camera":"Front camera")+(prefs.mirrorSave?" · mirrored":""))])
+ +sgroup("Chats",[srow("settings-page","chats","chat","violet","Chats","Wallpaper, typing, receipts"),srow("settings-page","alerts","bell","pink","Notifications","Messages, typing, calls"),(isBobAccount()?srow("bob-auto","","sparkle","violet","Bob autopilot",(bobAuto()?"On":"Off")+" · uses Gemma on this phone"):"")+srow("bob-info","","chat","gray","Bob (@bob)","AI-run, creepy on purpose"),srow("settings-page","camera","camera","mint","Camera",(prefs.rearFirst?"Back camera":"Front camera")+(prefs.mirrorSave?" · mirrored":""))])
  +(window.RelayNative?.checkUpdate?sgroup("App",[srow("check-update","","check","mint","Check for updates","Installed: build "+(window.RelayNative.buildNumber?.()||"?"))]):"")+(state.isMod?sgroup("Moderation",[srow("settings-page","mod","shield","red","Mod tools","Reports, bans, find users")]):"")+sgroup("Account",[srow("settings-page","privacy","shield","gray","Privacy & security","Encryption, blocked"),srow("settings-page","account","user","gray","Account","Username, sign out, delete")])+'</div></div>';}
 const palettes={skin:["#ffe0c7","#f4d4b3","#e5b28b","#c68e6a","#a66847","#8d5a3b","#70452e","#4b3026"],hair:["#17151a","#332424","#5a3a22","#704434","#a45e39","#d7b884","#f1e3c3","#c0c0c8","#ff6a3d","#ff3d8b","#7c4dff","#3c8cff","#2fe07f"],eyeColor:["#2b222b","#5a3a22","#3c6cf0","#2f8f5f","#8a6a3a","#6b6f7a"],shirt:["#ff6a3d","#ff3d8b","#7c4dff","#3c8cff","#2fe07f","#ffc93c","#f4eee6","#32303d","#a68df2","#85cbb1"],background:["#ff8a65","#ff3d8b","#7c4dff","#3c8cff","#2f6f62","#ffc93c","#594674","#30293e","#a5573a","#2d3d6b"],petColor:["#ffb547","#ff8a65","#ff6a3d","#ff8fab","#c9a4ff","#7cc4ff","#5ee0a8","#8bd450","#e9e4dc","#8a6a52","#5b5b66","#2b2b30"],hatColor:["#ff6a3d","#ff3d8b","#7c4dff","#3c8cff","#2fe07f","#ffc93c","#f4eee6","#17151a"]};
 function avatarScreen(){
@@ -1653,7 +1703,7 @@ document.addEventListener("click",e=>{
  if(["open-chat","open-flick","view-moment","quick-camera","new-chat","filter","moment-filter","start-voice","start-video","join-call","toggle-ringer","friend-profile","chat-search"].includes(a))hap(a==="open-flick"||a==="view-moment"?"tap":"tick");
  if(a==="send-share"||a==="accept-friend"||a==="request-friend")hap("confirm");if(a==="leave-call"||a==="decline-call")hap("long");
  if(a==="retry-home"){void loadHome(true).then(render).catch(e=>toast(e.message));return;}if(a==="retry-startup"){void boot();return;}if(a==="startup-signout"){api.clear();stopSession();authScreen();return;}if(a==="retry-message"){const m=pendingTextRows.get(id);if(m?.localStatus==="failed")void deliverQueuedText(m);return;}
- if(a==="bob-restore"){try{localStorage.removeItem("relay-bob-blocked-"+uid());}catch{}state.view="bob";bobUnread=false;render();return;}if(a==="bob-open"){stopTyping();hideSheet();state.view="bob";bobUnread=false;render();return;}if(a==="bob-on"){bobEnabled=true;bobMessage();bobSchedule();render();return;}if(a==="bob-off"){resetBob();try{localStorage.setItem("relay-bob-blocked-"+uid(),"1");}catch{}hideSheet();state.view="";render();toast("Bob blocked. You can restore him in Settings.");return;}
+ if(a==="bob-auto"){bobStore("auto",bobAuto()?"0":"1");toast(bobAuto()?"Bob autopilot on":"Bob autopilot off");if(bobAuto())void bobAgentTick();render();return;}if(a==="bob-info"){sheet("About Bob",'<p style="line-height:1.5">@bob is run by an AI. <b>If you add Bob, he will be creepy</b> and send weird messages at random. It’s a joke account, not a real person. Remove him as a friend anytime to make it stop.</p>',"bobinfo");return;}if(a==="bob-restore"){try{localStorage.removeItem("relay-bob-blocked-"+uid());}catch{}state.view="bob";bobUnread=false;render();return;}if(a==="bob-open"){stopTyping();hideSheet();state.view="bob";bobUnread=false;render();return;}if(a==="bob-on"){bobEnabled=true;bobMessage();bobSchedule();render();return;}if(a==="bob-off"){resetBob();try{localStorage.setItem("relay-bob-blocked-"+uid(),"1");}catch{}hideSheet();state.view="";render();toast("Bob blocked. You can restore him in Settings.");return;}
  if(a==="gemma-open"){openGemma();return;}
  if(a==="gemma-hide"){gemmaRecent=false;hideSheet();if(state.view==="gemma")state.view="";render();return;}
  if(a==="gemma-terms"||a==="gemma-policy"){window.RelayNative?.openGemmaTerms?.(a==="gemma-policy");return;}

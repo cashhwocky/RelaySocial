@@ -290,6 +290,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public String gemmaStatus(){return gemma().status();}
         @JavascriptInterface public boolean installGemma(boolean accepted){return gemma().install(accepted);}
         @JavascriptInterface public boolean askGemma(String requestId,String question){return gemma().ask(requestId,question);}
+        @JavascriptInterface public boolean askBob(String requestId,String prompt){return gemma().ask(requestId,prompt,true);}
         @JavascriptInterface public boolean removeGemma(){return gemma().remove();}
         @JavascriptInterface public void clearGemmaResult(){if(gemma!=null)gemma.clearResult();}
         @JavascriptInterface public void setCanGoBack(boolean canGoBack,boolean motion){runOnUiThread(()->setPredictiveBack(canGoBack,motion));}
