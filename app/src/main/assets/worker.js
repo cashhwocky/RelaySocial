@@ -21,6 +21,6 @@ self.addEventListener("notificationclick",event=>{
 // Generic system push: no message contents, names or photos in the payload.
 self.addEventListener("push",event=>{
  let data={};try{data=event.data?.json()||{}}catch{}
- if(!["message","typing"].includes(data.type)||!/^[a-f0-9-]{36}$/.test(data.conversation||""))return;
- event.waitUntil((async()=>{const windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});if(windows.some(w=>w.visibilityState==="visible"))return;await self.registration.showNotification("Relay Social",{body:data.type==="typing"?"A friend is typing…":"New chat message",tag:"relay-"+data.type+"-"+data.conversation,icon:"/icon-192.png",badge:"/icon-192.png",data:{conversation:data.conversation}});})());
+ if(!["message","typing","mention"].includes(data.type)||!/^[a-f0-9-]{36}$/.test(data.conversation||""))return;
+ event.waitUntil((async()=>{const windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});if(windows.some(w=>w.visibilityState==="visible"))return;await self.registration.showNotification("Relay Social",{body:data.type==="typing"?"A friend is typing…":data.type==="mention"?"You were @mentioned":"New chat message",tag:"relay-"+data.type+"-"+data.conversation,icon:"/icon-192.png",badge:"/icon-192.png",data:{conversation:data.conversation}});})());
 });

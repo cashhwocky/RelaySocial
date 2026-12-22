@@ -15,10 +15,11 @@ Deno.serve(async req=>{
  if(secret!==s.relay_push_webhook)return new Response("Forbidden",{status:403});
  let data;try{data=await req.json();}catch{return new Response("Bad request",{status:400});}
  if(!uuid.test(data.conversation)||!uuid.test(data.sender)||typeof data.typing!=="boolean")return new Response("Bad request",{status:400});
- const {data:targets,error:targetError}=await admin.rpc("relay_push_targets",{p_conversation:data.conversation,p_sender:data.sender,p_typing:data.typing});
+ const isMessage=!data.typing&&uuid.test(data.message_id||"");
+ const {data:targets,error:targetError}=isMessage?await admin.rpc("relay_push_message_targets",{p_conversation:data.conversation,p_sender:data.sender,p_message:data.message_id}):await admin.rpc("relay_push_targets",{p_conversation:data.conversation,p_sender:data.sender,p_typing:data.typing});
  if(targetError)return new Response("Unavailable",{status:503});
- const payload=JSON.stringify({type:data.typing?"typing":"message",conversation:data.conversation});
- await Promise.allSettled((targets||[]).map(async (t:{endpoint:string,p256dh:string,auth_key:string})=>{
+ await Promise.allSettled((targets||[]).map(async (t:{endpoint:string,p256dh:string,auth_key:string,mentioned?:boolean})=>{
+  const payload=JSON.stringify({type:data.typing?"typing":t.mentioned?"mention":"message",conversation:data.conversation});
   if(!permitted(t.endpoint))return;
   try{await webpush.sendNotification({endpoint:t.endpoint,keys:{p256dh:t.p256dh,auth:t.auth_key}},payload,{
     TTL:data.typing?15:86400,urgency:data.typing?"normal":"high",

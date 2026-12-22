@@ -304,7 +304,8 @@ public final class RingService extends Service {
 
     private void checkChats(String me) {
         try {
-            SessionStore.Response r = SessionStore.api(this, "POST", "/rest/v1/rpc/chat_notices", "{}");
+            SessionStore.Response r = SessionStore.api(this, "POST", "/rest/v1/rpc/chat_notices_v2", "{}");
+            if(r!=null && (r.code==404 || r.code==400)) r=SessionStore.api(this, "POST", "/rest/v1/rpc/chat_notices", "{}");
             if (r == null || r.code >= 300 || !me.equals(SessionStore.userId(this))) return;
             JSONArray rows = new JSONArray(r.body);
             android.content.SharedPreferences st = SessionStore.settings(this);
@@ -320,8 +321,11 @@ public final class RingService extends Service {
                 String key = "chat_notice_" + me + "_" + cid;
                 String previous = st.getString(key, "");
                 edit.putString(key, mid);
+                String mention=row.optString("mention_id",""), mentionKey="chat_mention_"+me+"_"+cid;
+                boolean mentioned=mention.matches("[0-9a-fA-F-]{36}")&&!mention.equals(st.getString(mentionKey,""));
+                edit.putString(mentionKey,mention);
                 // Do not alert about old backlog on first enable or when the chat app is visible.
-                if (!initialized || mid.equals(previous) || MainActivity.isVisible) continue;
+                if (!initialized || (mid.equals(previous)&&!mentioned) || MainActivity.isVisible) continue;
                 if (!me.equals(SessionStore.userId(this))) return;
                 Intent open = new Intent(this, MainActivity.class)
                         .setAction("com.relay.social.OPEN_CHAT." + cid)
@@ -335,7 +339,7 @@ public final class RingService extends Service {
                         .setContentText("New chat").setVisibility(Notification.VISIBILITY_PUBLIC).build();
                 Notification n = new Notification.Builder(this, CHANNEL_CHAT)
                         .setSmallIcon(R.drawable.ic_relay_monochrome).setContentTitle(title)
-                        .setContentText(count == 1 ? "New chat message" : count + " unread messages")
+                        .setContentText(mentioned ? "You were @mentioned" : count == 1 ? "New chat message" : count + " unread messages")
                         .setContentIntent(pi).setAutoCancel(true).setCategory(Notification.CATEGORY_MESSAGE)
                         .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicNotice)
                         .setNumber(count).build();

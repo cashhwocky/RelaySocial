@@ -1205,3 +1205,12 @@ html[data-call=card] #relay-call-surface.call-full:not(.group-call) .call-status
 .gif-cell{display:block;width:100%;margin:0 0 6px;padding:0;border-radius:12px;overflow:hidden;background:#1c1c1f;break-inside:avoid}
 .gif-cell img{width:100%;height:100%;object-fit:cover;display:block}
 .gif-attr{text-align:center;font-size:11px;color:var(--muted);margin-top:8px;letter-spacing:.2px}
+
+/* Mention suggestions live above the composer so keyboard resizing remains stable. */
+.mention-picker{flex-shrink:0;max-height:min(210px,33dvh);overflow-y:auto;margin:4px 12px 6px;background:#1d1924;border:1px solid #6b5a855c;border-radius:19px;box-shadow:0 6px 25px #0007;padding:5px;scrollbar-width:thin}
+.mention-picker[hidden]{display:none}.mention-heading{font-size:12px;color:#c1b6d2;padding:7px 10px 4px;font-weight:650}
+.mention-option{display:flex;align-items:center;gap:10px;text-align:left;width:100%;padding:8px 10px;border-radius:12px;background:none;color:var(--text)}
+.mention-option.selected,.mention-option:hover{background:#60497e66}.mention-option b,.mention-option small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mention-option small{color:#b8aac9;font-size:12px}.mention-option>span:last-child{color:#d4b6ff;font-weight:700}
+.mention-link{display:inline;padding:0 1px;border:0;background:transparent;color:#c9a4ff;font:inherit;font-weight:750;text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}.bubble.mine .mention-link{color:inherit}.stag2.mention{color:#c5a2ff;font-weight:750}.stag2.mention i{background:#c5a2ff}
+.call-share-pill{background:#46365d;color:#f3e9ff;border-radius:18px;padding:9px 13px;font-weight:650;font-size:13px}.call-share-pill[hidden]{display:none}.call-share-pill.on{background:#e04b67;color:white}
+#relay-call-surface .call-person video{object-fit:contain}
