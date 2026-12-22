@@ -779,18 +779,18 @@ async function bobAgentTick(){
    if(!c){try{await api.rpc("create_chat",{p_users:[fid],p_name:""});await loadHome(true);c=directChatWith(fid);}catch{return null;}if(!c)return null;}
    const raw=await fetchChatRaw(c.id).catch(()=>null);if(!raw)return null;
    const rows=(await decodeTextRows(c.id,raw,{quiet:true}).catch(()=>[]))||[];
-   return {fid,c,rows,latest:rows.find(m=>m.kind==="text"&&m.body),name:display(profile(fid))||"friend"};
+   return {fid,c,rows,latest:rows.find(m=>m.kind==="text"&&m.body&&m.sender_id===fid),name:display(profile(fid))||"friend"};
   }))).filter(Boolean);
   const randoms=[];
   for(const {fid,c,rows,latest,name} of items){
    const now=Date.now(),seen=bobStore("seen-"+c.id);
    if(latest&&seen===null&&now-Date.parse(latest.created_at)>30*60000){bobStore("seen-"+c.id,latest.id);randoms.push({fid,c,rows,name});continue;}
-   if(latest&&latest.sender_id===fid&&latest.id!==seen&&/^!bobcall\s+@?/i.test(latest.body)&&fid===state.ownerId){
+   if(latest&&latest.id!==seen&&/^!bobcall\s+@?/i.test(latest.body)&&fid===state.ownerId){
     bobStore("seen-"+c.id,latest.id);const who=latest.body.replace(/^!bobcall\s+@?/i,"").trim().toLowerCase();
     const target=friends.find(x=>String(profile(x)?.username||"").toLowerCase()===who),tc=target&&directChatWith(target);
     if(tc)void bobCall(tc.id,target);continue;
    }
-   if(latest&&latest.sender_id===fid&&latest.id!==seen){
+   if(latest&&latest.id!==seen){
     const recent=rows.slice(0,3).reverse().filter(m=>m.kind==="text"&&m.body).map(m=>(m.sender_id===uid()?"Bob":name)+": "+m.body.slice(0,200)).join("\n");
     bobStore("seen-"+c.id,latest.id);
     let quick=setTimeout(()=>{quick=null;void sendMessage(bobWords(),"text",null,c.id,false).catch(()=>{});},7000);
