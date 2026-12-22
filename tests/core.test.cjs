@@ -64,3 +64,6 @@ test("concurrent refresh callers share the refresh operation",async()=>{
  let calls=0;const api=new C.Api(config,async()=>{calls++;await new Promise(r=>setTimeout(r,20));return new Response(JSON.stringify({...session,access_token:"new",refresh_token:"rotated"}),{status:200});});
  api.session={...session,expires_at:1};await Promise.all([api.refresh(),api.refresh(),api.refresh()]);assert.equal(calls,1);assert.equal(api.session.refresh_token,"rotated");
 });
+
+test("recognizes iPhone video MIME and filename fallback without accepting arbitrary files",()=>{assert.equal(C.fileMime({type:"video/quicktime",name:"IMG_123.MOV"}),"video/quicktime");assert.equal(C.fileMime({type:"",name:"IMG_123.MOV"}),"video/quicktime");assert.equal(C.fileMime({type:"text/html",name:"bad.mov"}),"text/html");assert.equal(C.fileMime({type:"video/x-m4v"}),"video/mp4");});
+test("50 MB video limit is enforced before network upload",async()=>{const api=new C.Api(config,()=>assert.fail("No request"));await assert.rejects(api.upload({type:"video/quicktime",size:50000001},"post/a"),/50 MB/);});

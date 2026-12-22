@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import json, os
 from urllib.parse import urlparse, parse_qs
 from playwright.sync_api import sync_playwright, expect
-import io
+import io, subprocess, shutil
 from PIL import Image, ImageDraw, ImageFilter
 def scene_png():
     w,h=720,1280;im=Image.new('RGB',(w,h));d=ImageDraw.Draw(im)
@@ -17,6 +17,8 @@ def scene_png():
     d.polygon([(0,1280),(0,980),(200,900),(380,960),(560,880),(720,940),(720,1280)],fill=(26,8,26))
     b=io.BytesIO();im.filter(ImageFilter.GaussianBlur(1)).save(b,'PNG');return b.getvalue()
 SCENE=scene_png()
+# Fictional, code-rendered sample video for the actual Clips UI, never from a user.
+SAMPLE_CLIP=subprocess.run(['ffmpeg','-loglevel','error','-loop','1','-i','pipe:0','-vf','scale=360:640','-t','2','-c:v','libvpx','-pix_fmt','yuv420p','-an','-f','webm','pipe:1'],input=SCENE,stdout=subprocess.PIPE,check=True).stdout if shutil.which('ffmpeg') else b
 FAKE_CAMERA='''(()=>{const c=document.createElement("canvas");c.width=1280;c.height=960;const x=c.getContext("2d");x.scale(1280/720,960/1280);let t=0;
 function draw(){const g=x.createLinearGradient(0,0,0,1280);g.addColorStop(0,"#ffcf7a");g.addColorStop(.45,"#ff7a4a");g.addColorStop(.75,"#7a2d5a");g.addColorStop(1,"#1a0a1c");x.fillStyle=g;x.fillRect(0,0,720,1280);
 x.fillStyle="#ffecbe";x.beginPath();x.arc(510+Math.sin(t/40)*4,340,80,0,7);x.fill();x.fillStyle="#3a1230";x.beginPath();x.moveTo(0,1280);x.lineTo(0,820);x.lineTo(160,700);x.lineTo(300,800);x.lineTo(470,640);x.lineTo(620,760);x.lineTo(720,720);x.lineTo(720,1280);x.fill();
@@ -52,9 +54,11 @@ messages=[
 ]
 posts=[dict(id=uid(201),author_id=uid(2),kind='moment',body='golden hour hits different',created_at=time(25),media_path='post/x/scene.png',media_kind='image'),
        dict(id=uid(202),author_id=uid(4),kind='post',body='Weekend plans? Let’s get everyone together.',created_at=time(40),media_path=None,media_kind=None),
-       dict(id=uid(203),author_id=uid(3),kind='moment',body='Today was a good day.',created_at=time(55),media_path=None,media_kind=None)]
+       dict(id=uid(203),author_id=uid(3),kind='moment',body='Today was a good day.',created_at=time(55),media_path=None,media_kind=None),
+       dict(id=uid(204),author_id=uid(2),kind='clip',body='Golden skies on the way home',created_at=time(3),media_path='post/x/sample.webm',media_kind='video'),
+       dict(id=uid(205),author_id=uid(1),kind='clip',body='Weekend views',created_at=time(15),media_path='post/x/sample.webm',media_kind='video')]
 friends=[dict(id=uid(30+n),requester=uid(1),recipient=uid(n),status='accepted',created_at=time(1000)) for n in range(2,6)]
-data={'profiles':people,'friendships':friends,'blocks':[],'conversations':chats,'conversation_members':members,'posts':posts,'reactions':[dict(post_id=uid(201),user_id=uid(3))],'calls':[],'call_members':[],'comments':[]}
+data={'profiles':people,'friendships':friends,'blocks':[],'conversations':chats,'conversation_members':members,'posts':posts,'reactions':[dict(post_id=uid(201),user_id=uid(3)),dict(post_id=uid(204),user_id=uid(3)),dict(post_id=uid(205),user_id=uid(2))],'calls':[],'call_members':[],'comments':[dict(id=uid(501),post_id=uid(204),author_id=uid(3),body='This looks unreal!',created_at=time(2)),dict(id=uid(502),post_id=uid(205),author_id=uid(2),body='Love these colors',created_at=time(1))]}
 walls={}
 security_enabled=False
 devices={}
@@ -68,6 +72,8 @@ def intercept(route):
         else: route.fulfill(status=404)
         return
     if parsed.hostname=='czvuyxdbbzradtpfhojr.supabase.co' and parsed.path.startswith('/storage/v1/object'):
+        if parsed.path.endswith('.webm') and SAMPLE_CLIP:
+            route.fulfill(status=200,headers={'access-control-allow-origin':'*'},content_type='video/webm',body=SAMPLE_CLIP);return
         route.fulfill(status=200,headers={'access-control-allow-origin':'*'},content_type='image/png',body=SCENE);return
     if parsed.hostname!='czvuyxdbbzradtpfhojr.supabase.co':
         route.abort();return
@@ -98,7 +104,7 @@ def intercept(route):
     elif p.endswith('/chat_backgrounds'):
         cid=q.get('conversation_id',['eq.'])[0][3:]
         value=[walls[cid]] if cid in walls else []
-    elif p=='/rest/v1/rpc/relay_moderators': value=[uid(1)]
+    elif p=='/rest/v1/rpc/relay_moderators': value=[uid(1),uid(2)]
     elif p=='/rest/v1/rpc/relay_is_moderator': value=True
     elif p=='/rest/v1/rpc/relay_is_owner': value=True
     elif p=='/rest/v1/rpc/relay_owner_id': value=uid(1)
@@ -122,6 +128,13 @@ def intercept(route):
         if cq.startswith('eq.'): value=[dict(conversation_id=chats[0]['id'],user_id=uid(2))] if cq[3:]==chats[0]['id'] else [x for x in value if x['conversation_id']==cq[3:]]
     else:
         value=data.get(p.rsplit('/',1)[-1],[])
+        if p.endswith('/posts') and 'id' in q: value=[x for x in value if x['id']==q['id'][0][3:]]
+        if p.endswith('/comments') and 'post_id' in q:
+            f=q['post_id'][0]; value=[x for x in value if x['post_id']==f[3:]] if f.startswith('eq.') else [x for x in value if x['post_id'] in f[4:-1].split(',')]
+        if p.endswith('/reactions') and req.method=='POST':
+            data['reactions'].append(json.loads(req.post_data));value=[]
+        if p.endswith('/reactions') and req.method=='DELETE':
+            data['reactions'][:]=[r for r in data['reactions'] if not(r['post_id']==q.get('post_id',['eq.'])[0][3:] and r['user_id']==q.get('user_id',['eq.'])[0][3:])];value=[]
         if p.endswith('/profiles') and 'id' in q: value=[x for x in value if x['id']==q['id'][0][3:]]
         if p.endswith('/conversation_members') and 'conversation_id' in q: value=[x for x in value if x['conversation_id']==q['conversation_id'][0][3:]]
     route.fulfill(status=200,headers=headers,content_type='application/json',body=json.dumps(value))
@@ -170,6 +183,10 @@ with sync_playwright() as p:
     page.wait_for_selector('.presence-row:not([hidden])',timeout=8000)
     page.wait_for_timeout(400)
     page.screenshot(path=str(OUT/'03-chat.png'))
+    expect(page.locator('.mod-duo')).to_be_visible()
+    page.locator('[data-action=mod-lounge]').click()
+    page.screenshot(path=str(OUT/'25-mod-lounge.png'))
+    page.locator('[data-action=close-modal]').first.click()
     # Emulate IME resize with a tall chat and verify input focus pins the list bottom.
     page.set_viewport_size({'width':393,'height':510})
     page.locator('#message-list').evaluate('(el)=>{el.scrollTop=0}')
@@ -204,7 +221,23 @@ with sync_playwright() as p:
     page.get_by_role('button',name='Back',exact=True).click()
     page.locator('[data-action=tab][data-id=clips]').click()
     page.wait_for_selector('.clips-screen')
+    page.wait_for_selector('.clip-card')
+    if SAMPLE_CLIP: wait_js(page,"document.querySelector('.clip-card video').readyState>=2")
+    page.locator('.clip-like').first.click()
+    expect(page.locator('.clip-like').first).to_have_attribute('aria-pressed','true')
+    page.wait_for_timeout(750)
     page.screenshot(path=str(OUT/'21-clips.png'))
+    page.locator('[data-action=clip-comments]').first.click()
+    expect(page.get_by_role('dialog')).to_contain_text('This looks unreal!')
+    page.screenshot(path=str(OUT/'22-clip-comments.png'))
+    page.locator('[data-action=close-modal]').first.click()
+    page.locator('[data-action=clip-share]').first.click()
+    expect(page.get_by_role('dialog')).to_contain_text('Friday crew')
+    page.screenshot(path=str(OUT/'23-share-clip.png'))
+    page.locator('[data-action=close-modal]').first.click()
+    page.get_by_role('button',name='Activity',exact=True).click()
+    expect(page.locator('.activity-screen')).to_contain_text('Love these colors')
+    page.screenshot(path=str(OUT/'24-activity.png'))
     page.locator('.capbtn').click()
     page.wait_for_selector('.camera-msg')
     expect(page.locator('#camera-video')).to_have_css('visibility','hidden')

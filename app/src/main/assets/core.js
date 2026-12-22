@@ -19,8 +19,9 @@ const normalizeAvatar=(v={})=>{
   glasses:AV_OPTIONS.glasses.includes(v.glasses)?v.glasses:(legacyGlasses||"none"),hat:AV_OPTIONS.hat.includes(v.hat)?v.hat:(v.accessory==="cap"?"cap":"none"),
   earrings:pick("earrings"),outfit:pick("outfit"),pet:pick("pet"),petColor:color(v.petColor,avatarDefaults.petColor),freckles:v.freckles===true,blush:v.blush===true};
 };
-const MIME_EXT={"image/jpeg":"jpg","image/png":"png","image/webp":"webp","video/mp4":"mp4","video/webm":"webm","audio/webm":"webm","audio/mp4":"m4a","audio/mpeg":"mp3","audio/ogg":"ogg","audio/wav":"wav"};
+const MIME_EXT={"image/jpeg":"jpg","image/png":"png","image/webp":"webp","video/mp4":"mp4","video/quicktime":"mov","video/webm":"webm","audio/webm":"webm","audio/mp4":"m4a","audio/mpeg":"mp3","audio/ogg":"ogg","audio/wav":"wav"};
 const cleanMime=type=>String(type||"").split(";")[0].toLowerCase();
+function fileMime(file){const type=cleanMime(file?.type);if(type==="video/x-m4v")return "video/mp4";if(type==="application/quicktime")return "video/quicktime";if(!type||type==="application/octet-stream"){const ext=String(file?.name||"").split(".").pop().toLowerCase();return ({mov:"video/quicktime",mp4:"video/mp4",m4v:"video/mp4",webm:"video/webm",jpeg:"image/jpeg",jpg:"image/jpeg",png:"image/png",webp:"image/webp"})[ext]||type;}return type;}
 const storagePath=p=>p.split("/").map(encodeURIComponent).join("/");
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 // Messages are supplied oldest-first. A Flick has its own Opened/Delivered status.
@@ -111,9 +112,9 @@ class Api {
  async delete(table,params){return this.http("/rest/v1/"+table+"?"+new URLSearchParams(params),{method:"DELETE"});}
  async rpc(name,p={}){return this.http("/rest/v1/rpc/"+name,{method:"POST",body:p});}
  async upload(file,prefix,bucket="relay-media"){
-  const mime=cleanMime(file.type),ext=MIME_EXT[mime];
+  const mime=fileMime(file),ext=MIME_EXT[mime];
   if(!ext)throw new Error("That file type isn't supported.");
-  if(file.size>20*1024*1024)throw new Error("Attachments must be 20 MB or smaller.");
+  const video=mime.startsWith("video/");if(file.size>(video?50000000:20*1024*1024))throw new Error(video?"Videos must be 50 MB or smaller. Trim or compress your video and try again.":"Attachments must be 20 MB or smaller.");
   const path=prefix+"/"+crypto.randomUUID()+"."+ext;
   await this.http("/storage/v1/object/"+bucket+"/"+storagePath(path),{method:"POST",body:file,binary:true,headers:{"Content-Type":mime,"x-upsert":"false"}});
   return {path,kind:mime.split("/")[0],mime};
@@ -126,7 +127,7 @@ class Api {
   this.media.set(key,promise);return promise;
  }
 }
-const exports={Api,escapeHtml,validName,validUUID,emailFor,normalizeAvatar,avatarDefaults,AV_OPTIONS,cleanMime,storagePath,wait,latestReceiptMessageId,coverCrop};
+const exports={Api,escapeHtml,validName,validUUID,emailFor,normalizeAvatar,avatarDefaults,AV_OPTIONS,cleanMime,fileMime,storagePath,wait,latestReceiptMessageId,coverCrop};
 if(typeof module!=="undefined"&&module.exports)module.exports=exports;
 else global.RelayCore=exports;
 })(typeof window!=="undefined"?window:globalThis);
