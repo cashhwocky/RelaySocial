@@ -155,7 +155,7 @@ class CallController {
  async ingest(row){
   if(!this.active||row.receiver!==this.uid||row.sender===this.uid)return;
   const s=this.peer(row.sender),pc=s.pc,p=row.payload||{};
-  if(typeof p.cam==="boolean"){s.stream.camOff=!p.cam;this.hooks.remote?.(row.sender,s.stream,this.peerStatus(s));return;}
+  if(typeof p.cam==="boolean"){s.stream.camOff=!p.cam;s.stream.sharing=p.sharing===true;this.hooks.remote?.(row.sender,s.stream,this.peerStatus(s));return;}
   return this.enqueuePeer(s,async()=>{
    if(p.requestOffer===true){if(s.offerer&&(!s.offerId||Date.now()-s.offerAt>2500))await this.makeOffer(s,!!s.offerId);return;}
    const d=p.description,id=typeof p.negotiation==="string"?p.negotiation:null;
@@ -269,11 +269,11 @@ class CallController {
    if(!track||this.active?.id!==id){screen.getTracks().forEach(t=>t.stop());return false;}
    // Stop the camera when screen sharing begins; don't silently turn it back on.
    await this.replaceVideo(track);if(this.active?.id!==id){track.stop();return false;}
-   this.stopFilter();this.cameraTrack?.stop();this.cameraTrack=null;this.shareTrack=track;
+   this.stopFilter();this.cameraTrack?.stop();this.cameraTrack=null;this.shareTrack=track;this.announceCamera();
    track.onended=()=>{if(this.shareTrack===track)void this.stopShare().catch(()=>{});};this.hooks.local?.(this.stream);return true;
   }catch(e){screen?.getTracks().forEach(t=>t.stop());throw e;}finally{this.videoBusy=false;}
  }
- async stopShare(){const track=this.shareTrack;if(!track)return;await this.replaceVideo(null);this.shareTrack=null;track.stop();this.hooks.local?.(this.stream);}
+ async stopShare(){const track=this.shareTrack;if(!track)return;await this.replaceVideo(null);this.shareTrack=null;track.stop();this.announceCamera();this.hooks.local?.(this.stream);}
  videoConstraints(){return {facingMode:{ideal:this.facing},width:{ideal:960},height:{ideal:720},frameRate:{ideal:24,max:30}};}
  watchCamera(track){track.onended=()=>{if(this.cameraTrack===track&&this.active){this.stopFilter();this.cameraTrack=null;void this.replaceVideo(null).catch(e=>this.hooks.error?.(e));}};}
  stopFilter(){this.pendingFilterPipe?.dispose();this.pendingFilterPipe=null;this.filterPipe?.dispose();this.filterPipe=null;this.filter="none";}
@@ -293,7 +293,7 @@ class CallController {
   this.hooks.local?.(this.stream);
   this.announceCamera();
  }
- announceCamera(only){const on=!!this.videoTrack;for(const s of this.peers.values())if(!only||s===only)void this.signal(s.other,{cam:on}).catch(()=>{});}
+ announceCamera(only){const on=!!this.videoTrack;for(const s of this.peers.values())if(!only||s===only)void this.signal(s.other,{cam:on,sharing:!!this.shareTrack}).catch(()=>{});}
  async applyFilter(kind){
   if(!CALL_FILTERS.includes(kind))throw Error("Unknown filter.");
   if(!this.cameraTrack||!this.active)throw Error("Turn your camera on first.");

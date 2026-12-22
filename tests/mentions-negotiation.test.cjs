@@ -58,3 +58,10 @@ test("Clips contains only other users' explicitly posted videos and has an end",
  ctx.rows=fixture;assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(clipFeedRows(rows,"a").map(x=>x.id))',ctx)),["clip"]);
  ctx.rows=Array.from({length:100},(_,i)=>({...fixture[2],id:String(i)}));assert.equal(vm.runInContext('clipFeedRows(rows,"a").length',ctx),40);
 });
+test("dual moderator theme is only for two accepted moderators in a direct conversation",()=>{
+ const ctx=vm.createContext({isModUser:id=>["a","b"].includes(id),state:{members:[{conversation_id:"c",user_id:"a",status:"accepted"},{conversation_id:"c",user_id:"b",status:"accepted"}]}});
+ vm.runInContext(app.slice(app.indexOf("function modPair("),app.indexOf("function chatScreen(")),ctx);
+ assert.equal(vm.runInContext('modPair({id:"c",kind:"direct"},"a","b")',ctx),true);
+ assert.equal(vm.runInContext('modPair({id:"c",kind:"group"},"a","b")',ctx),false);
+ assert.equal(vm.runInContext('modPair({id:"c",kind:"direct"},"a","other")',ctx),false);
+});
