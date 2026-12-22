@@ -1668,11 +1668,20 @@ function bobFx(p,mine){if(!isBobUser(p))return "";return '<div class="bob-fx"><d
  +'<div class="bob-badges"><span>✓ Verified human</span><span>🫙 47 jars</span><span>🦴 Has elbows</span><span>🐦 Pigeon certified</span><span>👅 Licked a cart</span></div>'
  +'<div class="pf-sec"><b>About Bob</b><small>official</small></div><div class="bob-lore">'+BOB_LORE.map(([k,v])=>'<div><small>'+esc(k)+'</small><b>'+esc(v)+'</b></div>').join("")+'</div>'
  +'<div class="pf-sec"><b>Bob facts</b><small>true</small></div><div class="bob-facts">'+BOB_FACTS.map(f=>'<p>'+esc(f)+'</p>').join("")+'</div>'
- +'<div class="bob-gerald"><b>In loving memory of Gerald</b><small>Born: Tuesday · Died: also Tuesday · Was a button</small></div></div>';}
+ +'<div class="bob-gerald"><b>In loving memory of Gerald</b><small>Born: Tuesday · Died: also Tuesday · Was a button</small></div>'
+ +'<div class="bob-mirror">ƃuᴉɥʇǝɯos ʇnoqɐ ʞuᴉɥʇ ʇ,uop</div><div class="bob-ticker2"><span>🧀 cheese uncle wallpaper · 🫙 jars: 47 · 👁️ 👁️ · mayonnaise forever · the ceiling is damp · 🧀 cheese uncle wallpaper · </span></div>'
+ +'<div class="bob-float" aria-hidden="true"><i>👁️</i><i>🫙</i><i>🧀</i><i>🦷</i><i>👁️</i><i>🥄</i></div></div>';}
 // Chatting with @bob: he becomes the wallpaper, and googly eyes follow your finger.
 function bobChatFx(p){let tiles="";for(let i=0;i<24;i++)tiles+='<span style="--d:'+(i%5)+'">'+avatar(p,"m")+'</span>';
  return '<div class="bob-wall" aria-hidden="true">'+tiles+'</div><div class="bob-eyes" aria-hidden="true"><i><b></b></i><i><b></b></i></div>';}
 function bobEyesFollow(x,y){const eyes=document.querySelectorAll(".bob-eyes i");for(const e of eyes){const r=e.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2,a=Math.atan2(y-cy,x-cx),d=Math.min(r.width/4,Math.hypot(x-cx,y-cy)/12);const b=e.firstChild;if(b)b.style.transform="translate("+(Math.cos(a)*d)+"px,"+(Math.sin(a)*d)+"px)";}}
+const BOB_PLACEHOLDERS=["bob likes your typing sounds…","say something to bob…","bob is holding soup…","type slower. bob is reading…","🧀 cheese uncle wallpaper…","Message bob… or else","the walls are listening (they are soft)…"];
+document.addEventListener("input",e=>{if(e.target.id!=="message-input")return;const root=document.querySelector(".bob-chat");if(!root)return;const r=Math.random();
+ if(r<.18){const f=e.target.closest("form");f?.classList.remove("bob-shake");void f?.offsetWidth;f?.classList.add("bob-shake");}
+ if(r>.82){const em=["👁️","🫙","🧀","🦷","🥄","🐦","🍞"][Math.floor(Math.random()*7)],x=document.createElement("span");x.className="bob-pop";x.textContent=em;x.style.left=(10+Math.random()*80)+"%";root.appendChild(x);setTimeout(()=>x.remove(),1600);}
+ if(r>.6&&r<.66)e.target.placeholder=BOB_PLACEHOLDERS[Math.floor(Math.random()*BOB_PLACEHOLDERS.length)];
+ if(r>.4&&r<.44){root.classList.add("bob-tilt");setTimeout(()=>root.classList.remove("bob-tilt"),700);}
+});
 document.addEventListener("pointerdown",e=>{if(document.querySelector(".bob-chat"))bobEyesFollow(e.clientX,e.clientY);},{passive:true});
 document.addEventListener("pointermove",e=>{if(document.querySelector(".bob-chat"))bobEyesFollow(e.clientX,e.clientY);},{passive:true});
 setInterval(()=>{if(!document.querySelector(".bob-chat")||document.hidden)return;const r=Math.random();if(r<.35)bobEyesFollow(Math.random()*innerWidth,Math.random()*innerHeight);const root=document.querySelector(".bob-chat");if(root&&r>.85){root.classList.add("bob-flicker");setTimeout(()=>root.classList.remove("bob-flicker"),420);}},2200);
@@ -1683,7 +1692,8 @@ function personScreen(){const p=state.person||{},photos=p.photos||[],f=state.fri
  const actions=f&&c?'<div class="pf-actions"><button class="pf-btn grad" data-action="quick-camera" data-id="'+c.id+'">Flick</button><button class="pf-btn white" data-action="open-chat" data-id="'+c.id+'">Chat</button><button class="pf-ic" data-action="person-call" data-id="'+c.id+'" aria-label="Call">'+icon("phone",true)+'</button></div>':'<div class="person-actions">'+friendButtons(p.id)+'</div>';
  return '<div class="screen full person pf3'+(isBobUser(p)?" is-bob":"")+(isModUser(p.id)?" is-mod":"")+(isOwnerUser(p.id)?" is-owner":"")+'"><div class="pf-glow"></div>'+(isOwnerUser(p.id)?ownerFx():"")+""+'<header class="topbar clear">'+btn("back","Back","back","gbtn")+'<span class="grow"></span>'+btn("friend-options","More","more","gbtn",p.id)+'</header><div class="content">'
  +'<div class="pf-hero"><div class="pf-text"><div class="pf-kicker">'+(top?"YOUR #1 FRIEND":f?"FRIEND":"@"+esc(p.username||""))+'</div><h1><span class="nm">'+esc(display(p))+'</span>'+friendEmoji(c)+'</h1>'+(isOwnerUser(p.id)?'<div class="owner-line">'+ownerBadge(p.id)+'<span>Founder of Relay</span></div>':"")+(isModUser(p.id)?'<div class="mod-ribbon">'+icon("shield",true)+' Relay moderator</div>':"")+'<div class="pf-handle">@'+esc(p.username||"")+'</div>'+(p.bio?'<p class="pf-bio">'+esc(p.bio)+'</p>':"")+'</div><div class="pf-art"><span class="pf-tile"></span>'+(isOwnerUser(p.id)?ownerOrbit():isModUser(p.id)?moderatorOrbit():"")+'<span class="pf-av">'+avatar(p,"xl")+'</span>'+petBuddy(p,"l")+'</div></div>'
- +'<div class="pf-stats"><div><b class="'+(sp?"amber":"")+'">'+(sp?sp.days:0)+'</b><small>day Spark ⚡</small></div><div><b>'+(typeof p.friends==="number"?p.friends:"—")+'</b><small>friends</small></div><div><b>'+sinceTxt+'</b><small>friends with you</small></div></div>'
+ +(isBobUser(p)?'<div class="pf-stats bob-stats"><div><b>∞</b><small>day Spark 🫙</small></div><div><b>-3</b><small>friends</small></div><div><b>1743</b><small>years human</small></div></div><div class="bob-name-col" aria-hidden="true">B<br>O<br>B<br>B<br>O<br>B</div>':'')
+ +'<div class="pf-stats'+(isBobUser(p)?' bob-hide':'')+'"><div><b class="'+(sp?"amber":"")+'">'+(sp?sp.days:0)+'</b><small>day Spark ⚡</small></div><div><b>'+(typeof p.friends==="number"?p.friends:"—")+'</b><small>friends</small></div><div><b>'+sinceTxt+'</b><small>friends with you</small></div></div>'
  +actions
  +bobFx(p)
  +(f?'<div class="pf-sec"><b>Saved in chat</b><small>'+(saved.length||"")+'</small></div>'+(p.saved?savedMosaic(p):'<div class="muted" style="padding:10px 4px">Loading…</div>'):"")

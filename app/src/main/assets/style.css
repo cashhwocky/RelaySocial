@@ -1387,3 +1387,44 @@ html.reduce-motion .is-bob *{animation:none!important}
 .bob-chat.bob-flicker .bob-wall{opacity:.38;filter:invert(1) hue-rotate(90deg)}
 .bob-chat.bob-flicker .message-wrap:not(.mine) .bubble{transform:translateX(3px) rotate(-2deg)}
 html.reduce-motion .bob-chat *{animation:none!important}
+
+/* @bob: chat glitches */
+.bob-chat form.bob-shake{animation:bobshake .35s}
+@keyframes bobshake{20%{transform:translateX(-5px) rotate(-1deg)}40%{transform:translateX(5px) rotate(1deg)}60%{transform:translateX(-3px)}80%{transform:translateX(2px) skewX(4deg)}}
+.bob-chat .bob-pop{position:fixed;bottom:calc(var(--sab) + 90px);z-index:6;font-size:30px;pointer-events:none;animation:bobpop 1.6s ease-out forwards}
+@keyframes bobpop{to{transform:translateY(-55vh) rotate(260deg) scale(1.6);opacity:0}}
+.bob-chat.bob-tilt{transform:rotate(-1.4deg) scale(.99);transition:transform .15s}
+.bob-chat{transition:transform .5s}
+.bob-chat .chat-who b{display:inline-block;animation:bobname 4s steps(1) infinite}
+@keyframes bobname{0%,80%,100%{transform:none}82%{transform:scaleX(-1)}88%{transform:rotate(180deg)}94%{letter-spacing:6px}}
+.bob-chat .message-wrap:not(.mine):nth-child(5n) .bubble{filter:blur(.4px);letter-spacing:1.5px}
+.bob-chat .message-wrap:not(.mine):nth-child(7n) .bubble{transform:scaleX(-1)}
+.bob-chat .message-wrap:not(.mine):nth-child(7n) .bubble>*{transform:scaleX(-1)}
+/* @bob: profile layout, broken on purpose */
+.is-bob .bob-hide{display:none!important}
+.is-bob .content{font-family:"Comic Sans MS","Comic Neue",cursive}
+.is-bob .pf-hero{transform:rotate(-2.5deg)}
+.is-bob .pf-art{transform:translateX(18px) rotate(7deg)}
+.is-bob .pf-kicker{transform:scaleY(-1)}
+.is-bob .pf-handle{transform:rotate(180deg);display:inline-block}
+.is-bob .pf-actions,.is-bob .person-actions{transform:rotate(1.8deg) translateX(-10px)}
+.is-bob .bob-stats{transform:rotate(3deg) translateY(-6px);margin-left:20px}
+.is-bob .bob-stats div:nth-child(2){transform:translateY(18px) rotate(-9deg)}
+.is-bob .bob-stats div:nth-child(3){transform:translateY(-10px) rotate(6deg);filter:hue-rotate(160deg)}
+.bob-name-col{position:absolute;right:6px;top:220px;font-weight:900;font-size:13px;line-height:1.05;color:#ff3d8b;opacity:.6;letter-spacing:2px;animation:bobcol 3s steps(2) infinite;pointer-events:none;z-index:3}
+@keyframes bobcol{50%{transform:translateY(8px);color:#3ee0a0}}
+.is-bob .bob-lore div:nth-child(odd){transform:rotate(-1.5deg)}
+.is-bob .bob-lore div:nth-child(4n){transform:translateX(14px) rotate(2deg);background:#1f1416}
+.is-bob .bob-lore div:nth-child(5){grid-column:span 2;transform:rotate(-3deg) translateX(-8px)}
+.is-bob .pf-sec:nth-of-type(2n){transform:translateX(30px) rotate(-4deg)}
+.is-bob .bob-marquee span{animation-direction:reverse}
+.bob-mirror{margin:12px 0;text-align:center;font-size:18px;font-weight:800;color:#ffb547;transform:rotate(2deg)}
+.bob-ticker2{overflow:hidden;white-space:nowrap;transform:rotate(-3deg);background:#ffb547;color:#000;font-weight:800;padding:6px 0;margin:10px -20px;font-size:13px}
+.bob-ticker2 span{display:inline-block;padding-left:100%;animation:bobmarq 11s linear infinite}
+.bob-float{position:fixed;inset:0;pointer-events:none;z-index:1;overflow:hidden}
+.bob-float i{position:absolute;font-style:normal;font-size:26px;opacity:.5;animation:bobdrift 18s linear infinite}
+.bob-float i:nth-child(1){left:8%;animation-delay:-2s}.bob-float i:nth-child(2){left:70%;animation-delay:-7s;font-size:20px}.bob-float i:nth-child(3){left:40%;animation-delay:-12s}
+.bob-float i:nth-child(4){left:85%;animation-delay:-4s;font-size:18px}.bob-float i:nth-child(5){left:22%;animation-delay:-15s;font-size:34px}.bob-float i:nth-child(6){left:55%;animation-delay:-9s}
+@keyframes bobdrift{from{transform:translateY(105vh) rotate(0)}to{transform:translateY(-15vh) rotate(540deg)}}
+.is-bob{animation:bobscreen 9s steps(1) infinite}
+@keyframes bobscreen{0%,96%,100%{filter:none}97%{filter:invert(1) hue-rotate(180deg)}98%{filter:none;transform:translateX(4px)}}
