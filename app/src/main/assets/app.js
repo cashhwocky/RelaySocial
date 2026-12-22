@@ -746,7 +746,7 @@ function bobScreen(){const top='<header class="chat-head2">'+btn("back","Back","
 /* Bob autopilot: runs on a phone signed in as @bob with Gemma installed. Accepts friend requests,
    replies to new texts and sends a random weird message to each friend every few hours. */
 const BOB_BLOCK=/\b(sex|sexy|nude|naked|kiss|kill|murder|die|dead|death|blood|suicide|cut yourself|drug|address|where you live|watching you|meet me|send (me )?(a )?(pic|photo)|gun|knife|stab|rape|hate you)\b/i;
-let bobAgentTimer=null,bobAgentBusy=false;
+let bobAgentTimer=null,bobAgentBusy=false,bobAddAt=0;
 function isBobAccount(){return String(state.me?.username||"").toLowerCase()==="bob";}
 function bobAuto(){try{return localStorage.getItem("relay-bob-auto")!=="0";}catch{return true;}}
 function bobStore(k,v){try{if(v===undefined)return localStorage.getItem("relay-bob-"+k);localStorage.setItem("relay-bob-"+k,String(v));}catch{}return null;}
@@ -766,6 +766,11 @@ async function bobAgentTick(){
   const pending=state.friendships.filter(f=>f.status==="pending"&&f.recipient===uid());
   for(const f of pending){try{await api.rpc("respond_friend",{p_id:f.id,p_accept:true});}catch{}}
   if(pending.length){await loadHome(true);if(!state.view)render();}
+  // Send a friend request to everyone Bob hasn't added yet (new people included).
+  if(Date.now()-bobAddAt>5*60000){bobAddAt=Date.now();await loadHome(true).catch(()=>{});
+   const known=new Set(state.friendships.flatMap(f=>[f.requester,f.recipient])),blocked=new Set((state.blocks||[]).flatMap(b=>[b.blocker,b.blocked]));let sent=0;
+   for(const p of state.profiles.values()){if(!p?.id||p.id===uid()||known.has(p.id)||blocked.has(p.id)||!p.username)continue;try{await api.rpc("request_friend",{p_target:p.id});sent++;}catch{}}
+   if(sent)await loadHome(true).catch(()=>{});}
   const friends=state.friendships.filter(f=>f.status==="accepted").map(f=>f.requester===uid()?f.recipient:f.requester);
   for(const fid of friends){
    let c=directChatWith(fid),now=Date.now();
