@@ -1676,13 +1676,13 @@ function bobChatFx(p){let tiles="";for(let i=0;i<24;i++)tiles+='<span style="--d
  return '<div class="bob-wall" aria-hidden="true">'+tiles+'</div><div class="bob-eyes" aria-hidden="true"><i><b></b></i><i><b></b></i></div>';}
 function bobEyesFollow(x,y){const eyes=document.querySelectorAll(".bob-eyes i");for(const e of eyes){const r=e.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2,a=Math.atan2(y-cy,x-cx),d=Math.min(r.width/4,Math.hypot(x-cx,y-cy)/12);const b=e.firstChild;if(b)b.style.transform="translate("+(Math.cos(a)*d)+"px,"+(Math.sin(a)*d)+"px)";}}
 const BOB_CHAOS=["bc-mirror","bc-flip","bc-scatter","bc-top","bc-wobble","bc-squish","bc-sideways","bc-tiny"];
-(function bobChaos(){setTimeout(()=>{const root=document.querySelector(".bob-chat");if(root&&!document.hidden){const k=BOB_CHAOS[Math.floor(Math.random()*BOB_CHAOS.length)];if(k==="bc-scatter")root.querySelectorAll(".message-wrap").forEach(m=>{m.style.setProperty("--sx",(Math.random()*60-30)+"px");m.style.setProperty("--sr",(Math.random()*24-12)+"deg");});root.classList.add(k);setTimeout(()=>root.classList.remove(k),2500+Math.random()*3000);}bobChaos();},7000+Math.random()*14000);})();
+
 const BOB_PLACEHOLDERS=["bob likes your typing sounds…","say something to bob…","bob is holding soup…","type slower. bob is reading…","🧀 cheese uncle wallpaper…","Message bob… or else","the walls are listening (they are soft)…"];
 document.addEventListener("input",e=>{if(e.target.id!=="message-input")return;const root=document.querySelector(".bob-chat");if(!root)return;const r=Math.random();
  if(r<.18){const f=e.target.closest("form");f?.classList.remove("bob-shake");void f?.offsetWidth;f?.classList.add("bob-shake");}
  if(r>.82){const em=["👁️","🫙","🧀","🦷","🥄","🐦","🍞"][Math.floor(Math.random()*7)],x=document.createElement("span");x.className="bob-pop";x.textContent=em;x.style.left=(10+Math.random()*80)+"%";root.appendChild(x);setTimeout(()=>x.remove(),1600);}
  if(r>.6&&r<.66)e.target.placeholder=BOB_PLACEHOLDERS[Math.floor(Math.random()*BOB_PLACEHOLDERS.length)];
- if(r>.4&&r<.44){root.classList.add("bob-tilt");setTimeout(()=>root.classList.remove("bob-tilt"),700);}
+ 
 });
 document.addEventListener("pointerdown",e=>{if(document.querySelector(".bob-chat"))bobEyesFollow(e.clientX,e.clientY);},{passive:true});
 document.addEventListener("pointermove",e=>{if(document.querySelector(".bob-chat"))bobEyesFollow(e.clientX,e.clientY);},{passive:true});

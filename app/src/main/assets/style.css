@@ -1395,11 +1395,8 @@ html.reduce-motion .bob-chat *{animation:none!important}
 @keyframes bobpop{to{transform:translateY(-55vh) rotate(260deg) scale(1.6);opacity:0}}
 .bob-chat.bob-tilt{transform:rotate(-1.4deg) scale(.99);transition:transform .15s}
 .bob-chat{transition:transform .5s}
-.bob-chat .chat-who b{display:inline-block;animation:bobname 4s steps(1) infinite}
 @keyframes bobname{0%,80%,100%{transform:none}82%{transform:scaleX(-1)}88%{transform:rotate(180deg)}94%{letter-spacing:6px}}
 .bob-chat .message-wrap:not(.mine):nth-child(5n) .bubble{filter:blur(.4px);letter-spacing:1.5px}
-.bob-chat .message-wrap:not(.mine):nth-child(7n) .bubble{transform:scaleX(-1)}
-.bob-chat .message-wrap:not(.mine):nth-child(7n) .bubble>*{transform:scaleX(-1)}
 /* @bob: profile layout, broken on purpose */
 .is-bob .bob-hide{display:none!important}
 .is-bob .content{font-family:"Comic Sans MS","Comic Neue",cursive}
