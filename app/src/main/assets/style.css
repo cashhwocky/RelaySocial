@@ -1428,3 +1428,18 @@ html.reduce-motion .bob-chat *{animation:none!important}
 @keyframes bobdrift{from{transform:translateY(105vh) rotate(0)}to{transform:translateY(-15vh) rotate(540deg)}}
 .is-bob{animation:bobscreen 9s steps(1) infinite}
 @keyframes bobscreen{0%,96%,100%{filter:none}97%{filter:invert(1) hue-rotate(180deg)}98%{filter:none;transform:translateX(4px)}}
+
+/* @bob: random layout chaos */
+.bob-chat .message-list,.bob-chat .message-wrap,.bob-chat form,.bob-chat .chat-head2{transition:transform .45s cubic-bezier(.3,1.4,.5,1),filter .3s}
+.bob-chat.bc-mirror .message-list{transform:scaleX(-1)}
+.bob-chat.bc-flip .message-list{transform:rotate(180deg)}
+.bob-chat.bc-scatter .message-wrap{transform:translateX(var(--sx,0)) rotate(var(--sr,0))}
+.bob-chat.bc-top{display:flex;flex-direction:column}
+.bob-chat.bc-top form{order:-1;transform:translateY(4px) rotate(-1deg)}
+.bob-chat.bc-top .chat-head2{transform:translateY(calc(100vh - 160px)) rotate(2deg)}
+.bob-chat.bc-wobble .message-list{animation:bcwob .6s ease-in-out infinite}
+@keyframes bcwob{25%{transform:rotate(2deg) translateX(6px)}75%{transform:rotate(-2deg) translateX(-6px)}}
+.bob-chat.bc-squish .message-list{transform:scaleY(.55) skewX(-12deg);transform-origin:bottom}
+.bob-chat.bc-sideways .message-list{transform:rotate(90deg) scale(.6)}
+.bob-chat.bc-tiny .message-list{transform:scale(.35) rotate(8deg)}
+.bob-chat.bc-tiny .chat-head2{filter:invert(1)}
