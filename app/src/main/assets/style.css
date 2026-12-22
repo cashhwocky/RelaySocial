@@ -1369,3 +1369,21 @@ html.reduce-motion .is-bob *{animation:none!important}
 .bob-facts p:nth-child(odd){transform:rotate(-.6deg)}.bob-facts p:nth-child(even){transform:rotate(.5deg)}
 .bob-gerald{margin:14px 0 6px;text-align:center;padding:14px;border:1px dashed #3a3a40;border-radius:16px;display:flex;flex-direction:column;gap:4px}
 .bob-gerald small{color:var(--muted)}
+
+/* Chat with @bob */
+.bob-chat .bob-wall{position:fixed;inset:0;z-index:0;display:grid;grid-template-columns:repeat(4,1fr);gap:22px;padding:30px 18px;opacity:.13;pointer-events:none;overflow:hidden;filter:grayscale(.4)}
+.bob-chat .bob-wall span{display:grid;place-items:center;animation:bobwall 9s ease-in-out infinite;animation-delay:calc(var(--d) * -1.7s)}
+.bob-chat .bob-wall span:nth-child(3n){transform:rotate(180deg)}
+@keyframes bobwall{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-6px) rotate(6deg)}}
+.bob-chat .bob-eyes{position:fixed;z-index:4;right:14px;top:calc(var(--sat) + 124px);display:flex;gap:4px;pointer-events:none;animation:bobpeek 14s ease-in-out infinite}
+@keyframes bobpeek{0%,100%{transform:translateY(0)}45%{transform:translateY(0)}50%{transform:translateY(-4px) rotate(-8deg)}55%{transform:translateY(0)}}
+.bob-chat .bob-eyes i{width:34px;height:34px;border-radius:50%;background:#fff;display:grid;place-items:center;box-shadow:0 2px 10px #0008;border:2px solid #111;animation:bobblink 6s infinite}
+.bob-chat .bob-eyes i:last-child{width:28px;height:28px;margin-top:4px;animation-delay:.08s}
+.bob-chat .bob-eyes b{width:44%;height:44%;border-radius:50%;background:#000;transition:transform .35s cubic-bezier(.3,1.6,.5,1)}
+@keyframes bobblink{0%,93%,100%{transform:scaleY(1)}95%{transform:scaleY(.08)}}
+.bob-chat .message-list,.bob-chat .chat-head2,.bob-chat form{position:relative;z-index:2}
+.bob-chat .message-wrap:not(.mine) .bubble{transform:rotate(-.8deg)}
+.bob-chat .message-wrap:not(.mine):nth-child(3n) .bubble{transform:rotate(1.2deg) skewX(-3deg)}
+.bob-chat.bob-flicker .bob-wall{opacity:.38;filter:invert(1) hue-rotate(90deg)}
+.bob-chat.bob-flicker .message-wrap:not(.mine) .bubble{transform:translateX(3px) rotate(-2deg)}
+html.reduce-motion .bob-chat *{animation:none!important}
