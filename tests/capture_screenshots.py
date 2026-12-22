@@ -108,7 +108,7 @@ def intercept(route):
     elif p=='/rest/v1/rpc/relay_is_moderator': value=True
     elif p=='/rest/v1/rpc/relay_is_owner': value=True
     elif p=='/rest/v1/rpc/relay_owner_id': value=uid(1)
-    elif p=='/rest/v1/rpc/mod_find': value=[dict(people[1],moderator=False,banned=False)]
+    elif p=='/rest/v1/rpc/mod_find': value=[dict(people[3],moderator=False,banned=False)]
     elif p=='/rest/v1/rpc/mod_set_moderator': value=None
     elif p=='/rest/v1/rpc/mod_reports': value=[dict(id=uid(900),created_at=time(30),reason='Sending spam links in chats',target_kind='message',target_id=uid(901),reporter=uid(2),reporter_username='maya',target_user=uid(6),target_username='spambot99',target_banned=False)]
     elif p=='/rest/v1/rpc/mod_bans': value=[]
@@ -342,7 +342,7 @@ with sync_playwright() as p:
     page.wait_for_timeout(300)
     page.screenshot(path=str(OUT/'19-mod-tools.png'))
     page.locator('[data-action=mod-tab][data-id=users]').click()
-    page.locator('#mod-find-form input').fill('maya')
+    page.locator('#mod-find-form input').fill('jordan')
     page.locator('#mod-find-form button').click()
     expect(page.get_by_role('button',name='Make mod')).to_be_visible()
     page.once('dialog',lambda dialog:dialog.accept())
