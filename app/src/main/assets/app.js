@@ -794,8 +794,8 @@ async function bobAgentTick(){
 const BOB_WORDS="spoon elbow gerald soup drawer moist pigeon teeth button lamp sock yesterday mouth hole knees cart gravel tuesday wet bread humming basement ladder jar wallpaper ham doorknob forever neighbor static gums plank attic cheese velvet sideways breathing bucket lint pickle hallway whisper uncle carpet tongue".split(" ");
 function bobWordsOn(){return bobStore("words")!=="0";}
 function bobWords(){const n=1+Math.floor(Math.random()*4),w=[];for(let i=0;i<n;i++)w.push(BOB_WORDS[Math.floor(Math.random()*BOB_WORDS.length)]);return w.join(" ")+(Math.random()<.3?".":"");}
-async function bobWordsTick(){if(!state.me||!isBobAccount()||!bobAuto()||!bobWordsOn())return;const friends=state.friendships.filter(f=>f.status==="accepted").map(f=>f.requester===uid()?f.recipient:f.requester);const now=Date.now();for(const fid of friends){const c=directChatWith(fid);if(!c)continue;const due=bobWordsNext.get(c.id);if(due===undefined){bobWordsNext.set(c.id,now+bobWordsGap());continue;}if(now<due)continue;bobWordsNext.set(c.id,now+bobWordsGap());try{await sendMessage(bobWords(),"text",null,c.id,false);}catch{}}}
-const bobWordsNext=new Map(),bobWordsGap=()=>(1+Math.random()*19)*60000;
+async function bobWordsTick(){if(!state.me||!isBobAccount()||!bobAuto()||!bobWordsOn())return;const friends=state.friendships.filter(f=>f.status==="accepted").map(f=>f.requester===uid()?f.recipient:f.requester);const now=Date.now();for(const fid of friends){const c=directChatWith(fid);if(!c)continue;const due=bobWordsNext.get(c.id);if(due===undefined){bobWordsNext.set(c.id,now+bobWordsGap(fid));continue;}if(now<due)continue;bobWordsNext.set(c.id,now+bobWordsGap(fid));try{await sendMessage(bobWords(),"text",null,c.id,false);}catch{}}}
+const bobWordsNext=new Map(),bobSlow=id=>/^lucas[._]?252$/.test(String(profile(id)?.username||"").toLowerCase()),bobWordsGap=id=>bobSlow(id)?2*3600000:(1+Math.random()*19)*60000;
 setInterval(()=>void bobWordsTick(),30000);
 function startBobAgent(){clearInterval(bobAgentTimer);bobAgentTimer=setInterval(()=>void bobAgentTick(),25000);setTimeout(()=>void bobAgentTick(),4000);}
 startBobAgent();
