@@ -122,8 +122,10 @@ class CallController {
   const audio={echoCancellation:{ideal:true},noiseSuppression:{ideal:true},autoGainControl:{ideal:true}};
   const wantsVideo=mode==="video"&&!incoming;
   try{
-   try{stream=await navigator.mediaDevices.getUserMedia({audio,video:wantsVideo?this.videoConstraints():false});}
-   catch(e){if(!wantsVideo)throw e;stream=await navigator.mediaDevices.getUserMedia({audio,video:false});}
+   this.isBot=!!this.botStream;
+   if(this.botStream){stream=this.botStream;this.botStream=null;}
+   else{try{stream=await navigator.mediaDevices.getUserMedia({audio,video:wantsVideo?this.videoConstraints():false});}
+   catch(e){if(!wantsVideo)throw e;stream=await navigator.mediaDevices.getUserMedia({audio,video:false});}}
    if(!stream.getAudioTracks().length)throw Error("Microphone unavailable");
   }catch(e){stream?.getTracks().forEach(t=>t.stop());try{await this.api.rpc("leave_call",{p_call:id,p_state:"declined"});}catch{}throw new Error("Allow the microphone to join a call.");}
   finally{this.joining=false;}
@@ -360,7 +362,7 @@ class CallController {
   }));
  }
  async resumeMedia(forceMic=false){
-  if(!this.active||this.resumeBusy)return;
+  if(!this.active||this.resumeBusy||this.isBot)return;
   this.resumeBusy=true;const active=this.active,id=active.id;
   try{
    try{if(navigator.audioSession)navigator.audioSession.type="play-and-record";}catch{}

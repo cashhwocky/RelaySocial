@@ -63,6 +63,8 @@ public final class MainActivity extends Activity {
     private WebView web;
     private GemmaEngine gemma;
     private synchronized GemmaEngine gemma(){if(gemma==null)gemma=new GemmaEngine(this);return gemma;}
+    private BobVoice bobVoice;
+    private synchronized BobVoice bobVoice(){if(bobVoice==null)bobVoice=new BobVoice(this);return bobVoice;}
     private PermissionRequest pendingMedia;
     private ValueCallback<Uri[]> pendingFile;
 
@@ -275,6 +277,7 @@ public final class MainActivity extends Activity {
     @Override public void onBackPressed(){if(web!=null)web.evaluateJavascript("window.RelayBack ? window.RelayBack() : false",value->{if("false".equals(value))finish();});else finish();}
     @Override protected void onDestroy(){
         if(gemma!=null)gemma.shutdown();
+        if(bobVoice!=null)bobVoice.shutdown();
         if(Build.VERSION.SDK_INT>=33&&registeredBack!=null){getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(registeredBack);registeredBack=null;}
         if(pendingMedia!=null)pendingMedia.deny();
         if(pendingFile!=null)pendingFile.onReceiveValue(null);
@@ -290,6 +293,8 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public String gemmaStatus(){return gemma().status();}
         @JavascriptInterface public boolean installGemma(boolean accepted){return gemma().install(accepted);}
         @JavascriptInterface public boolean askGemma(String requestId,String question){return gemma().ask(requestId,question);}
+        @JavascriptInterface public boolean bobSpeak(String id,String text){return bobVoice().speak(id,text);}
+        @JavascriptInterface public String bobSpeech(String id){return bobVoice().result(id);}
         @JavascriptInterface public boolean askBob(String requestId,String prompt){return gemma().ask(requestId,prompt,true);}
         @JavascriptInterface public boolean removeGemma(){return gemma().remove();}
         @JavascriptInterface public void clearGemmaResult(){if(gemma!=null)gemma.clearResult();}
