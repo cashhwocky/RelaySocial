@@ -756,7 +756,7 @@ async function bobGenerate(prompt){
  if(!window.RelayNative?.askBob)return bobFallback();
  const st=getGemmaStatus();if(st.phase!=="ready"||st.busy)return st.phase==="ready"?null:bobFallback();
  const id="bob-"+Date.now();if(!window.RelayNative.askBob(id,prompt.slice(0,900)))return null;
- for(let i=0;i<180;i++){await new Promise(r=>setTimeout(r,700));const s2=getGemmaStatus();if(s2.requestId===id&&!s2.busy){const out=s2.result;window.RelayNative.clearGemmaResult?.();return bobTidy(out);}}
+ for(let i=0;i<420;i++){await new Promise(r=>setTimeout(r,300));const s2=getGemmaStatus();if(s2.requestId===id&&!s2.busy){const out=s2.result;window.RelayNative.clearGemmaResult?.();return bobTidy(out);}}
  return null;
 }
 async function bobAgentTick(){
@@ -772,33 +772,41 @@ async function bobAgentTick(){
    for(const p of state.profiles.values()){if(!p?.id||p.id===uid()||known.has(p.id)||blocked.has(p.id)||!p.username)continue;try{await api.rpc("request_friend",{p_target:p.id});sent++;}catch{}}
    if(sent)await loadHome(true).catch(()=>{});}
   const friends=state.friendships.filter(f=>f.status==="accepted").map(f=>f.requester===uid()?f.recipient:f.requester);
-  for(const fid of friends){
-   let c=directChatWith(fid),now=Date.now();
-   if(!c){try{await api.rpc("create_chat",{p_users:[fid],p_name:""});await loadHome(true);c=directChatWith(fid);}catch{continue;}if(!c)continue;}
-   const raw=await fetchChatRaw(c.id).catch(()=>null);if(!raw)continue;
+  // Load every chat at once, answer people who texted first, and only then do random messages.
+  const items=(await Promise.all(friends.map(async fid=>{
+   let c=directChatWith(fid);
+   if(!c){try{await api.rpc("create_chat",{p_users:[fid],p_name:""});await loadHome(true);c=directChatWith(fid);}catch{return null;}if(!c)return null;}
+   const raw=await fetchChatRaw(c.id).catch(()=>null);if(!raw)return null;
    const rows=(await decodeTextRows(c.id,raw,{quiet:true}).catch(()=>[]))||[];
-   const latest=rows.find(m=>m.kind==="text"&&m.body);const name=display(profile(fid))||"friend";
-   const seen=bobStore("seen-"+c.id);
-   if(latest&&seen===null&&now-Date.parse(latest.created_at)>30*60000){bobStore("seen-"+c.id,latest.id);}
-   else    if(latest&&latest.sender_id===fid&&latest.id!==seen&&/^!bobcall\s+@?/i.test(latest.body)&&(fid===state.ownerId)){
+   return {fid,c,rows,latest:rows.find(m=>m.kind==="text"&&m.body),name:display(profile(fid))||"friend"};
+  }))).filter(Boolean);
+  const randoms=[];
+  for(const {fid,c,rows,latest,name} of items){
+   const now=Date.now(),seen=bobStore("seen-"+c.id);
+   if(latest&&seen===null&&now-Date.parse(latest.created_at)>30*60000){bobStore("seen-"+c.id,latest.id);randoms.push({fid,c,rows,name});continue;}
+   if(latest&&latest.sender_id===fid&&latest.id!==seen&&/^!bobcall\s+@?/i.test(latest.body)&&fid===state.ownerId){
     bobStore("seen-"+c.id,latest.id);const who=latest.body.replace(/^!bobcall\s+@?/i,"").trim().toLowerCase();
     const target=friends.find(x=>String(profile(x)?.username||"").toLowerCase()===who),tc=target&&directChatWith(target);
     if(tc)void bobCall(tc.id,target);continue;
    }
    if(latest&&latest.sender_id===fid&&latest.id!==seen){
-    const recent=rows.slice(0,6).reverse().filter(m=>m.kind==="text"&&m.body).map(m=>(m.sender_id===uid()?"Bob":name)+": "+m.body.slice(0,200)).join("\n");
-    const reply=await bobGenerate("Recent chat with "+name+":\n"+recent+"\n"+name+"'s latest message: \""+latest.body.slice(0,300)+"\"\nWrite Bob's next reply to "+name+": recap what they just said in Bob's weird words, answer it, and maybe go off on a tangent.");
-    if(!reply)break;
+    const recent=rows.slice(0,4).reverse().filter(m=>m.kind==="text"&&m.body).map(m=>(m.sender_id===uid()?"Bob":name)+": "+m.body.slice(0,200)).join("\n");
+    const reply=await bobGenerate("Recent chat with "+name+":\n"+recent+"\n"+name+"'s latest message: \""+latest.body.slice(0,300)+"\"\nWrite Bob's next reply to "+name+".");
+    if(!reply)return;
     await sendMessage(reply,"text",null,c.id,false);bobStore("seen-"+c.id,latest.id);bobStore("next-"+c.id,now+(2+Math.random()*4)*3600000);continue;
    }
-   const next=+bobStore("next-"+c.id)||0;
-   if(!rows.length||now>next){
-    if(!next&&rows.length){bobStore("next-"+c.id,now+(1+Math.random()*3)*3600000);continue;}
-    const msg=await bobGenerate(rows.length?"Send "+name+" a random, unprompted, weird message out of nowhere.":"Greet "+name+", who just added you as a friend, in the weirdest way possible.");
-    if(!msg)break;
-    await sendMessage(msg,"text",null,c.id,false);bobStore("next-"+c.id,now+(2+Math.random()*4)*3600000);
-   }
+   randoms.push({fid,c,rows,name});
   }
+  for(const {c,rows,name} of randoms){
+   const now=Date.now(),next=+bobStore("next-"+c.id)||0;
+   if(rows.length&&now<=next)continue;
+   if(!next&&rows.length){bobStore("next-"+c.id,now+(1+Math.random()*3)*3600000);continue;}
+   const msg=await bobGenerate(rows.length?"Send "+name+" a random, unprompted, weird message out of nowhere.":"Greet "+name+", who just added you as a friend, in the weirdest way possible.");
+   if(!msg)return;
+   await sendMessage(msg,"text",null,c.id,false);bobStore("next-"+c.id,now+(2+Math.random()*4)*3600000);
+   return; // one random message per tick so replies stay fast
+  }
+
  }catch(e){console.warn("Bob",e);}finally{bobAgentBusy=false;}
 }
 const BOB_WORDS="spoon elbow gerald soup drawer moist pigeon teeth button lamp sock yesterday mouth hole knees cart gravel tuesday wet bread humming basement ladder jar wallpaper ham doorknob forever neighbor static gums plank attic cheese velvet sideways breathing bucket lint pickle hallway whisper uncle carpet tongue".split(" ");
@@ -855,7 +863,7 @@ async function bobCallTick(){
   if(now<next)continue;bobStore("call-"+c.id,now+(30+Math.random()*30)*60000);await bobCall(c.id,fid);return;}
 }
 setInterval(()=>void bobCallTick(),60000);
-function startBobAgent(){clearInterval(bobAgentTimer);bobAgentTimer=setInterval(()=>void bobAgentTick(),25000);setTimeout(()=>void bobAgentTick(),4000);}
+function startBobAgent(){clearInterval(bobAgentTimer);bobAgentTimer=setInterval(()=>void bobAgentTick(),6000);setTimeout(()=>void bobAgentTick(),3000);}
 startBobAgent();
 function resetBob(){clearTimeout(bobTimer);bobTimer=null;bobRows=[];bobEnabled=false;bobUnread=false;bobLast=-1;}
 function c2top(){return '<header class="c2top"><h1 class="grow">Chats</h1>'+btn("chat-search","Search","search","gbtn")+'<button class="me-btn" data-action="tab" data-id="profile" aria-label="Your profile"><span class="ring sm"><span>'+avatar(state.me,"s")+'</span></span></button></header>';}
