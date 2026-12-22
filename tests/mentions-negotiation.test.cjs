@@ -51,3 +51,10 @@ test("a connected peer is retained even when iOS suspends its heartbeat",()=>{
  assert.equal(c.keepMember({user_id:"c",heartbeat:old}),false);
  assert.equal(c.keepMember({user_id:"c",heartbeat:new Date().toISOString()}),true);
 });
+
+test("Clips contains only other users' explicitly posted videos and has an end",()=>{
+ const ctx=vm.createContext({Date});vm.runInContext(app.slice(app.indexOf("function clipFeedRows("),app.indexOf("let clipsObserver=")),ctx);
+ const fixture=[{id:"me",kind:"clip",author_id:"a",media_kind:"video",media_path:"own",created_at:"2026-12-21"}, {id:"story",kind:"moment",author_id:"b",media_kind:"video",media_path:"x",created_at:"2026-12-21"}, {id:"clip",kind:"clip",author_id:"b",media_kind:"video",media_path:"x",created_at:"2026-12-21"}, {id:"photo",kind:"clip",author_id:"b",media_kind:"image",media_path:"x",created_at:"2026-12-21"}];
+ ctx.rows=fixture;assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(clipFeedRows(rows,"a").map(x=>x.id))',ctx)),["clip"]);
+ ctx.rows=Array.from({length:100},(_,i)=>({...fixture[2],id:String(i)}));assert.equal(vm.runInContext('clipFeedRows(rows,"a").length',ctx),40);
+});
