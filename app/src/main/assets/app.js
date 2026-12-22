@@ -792,9 +792,12 @@ async function bobAgentTick(){
    }
    if(latest&&latest.sender_id===fid&&latest.id!==seen){
     const recent=rows.slice(0,3).reverse().filter(m=>m.kind==="text"&&m.body).map(m=>(m.sender_id===uid()?"Bob":name)+": "+m.body.slice(0,200)).join("\n");
+    bobStore("seen-"+c.id,latest.id);
+    let quick=setTimeout(()=>{quick=null;void sendMessage(bobWords(),"text",null,c.id,false).catch(()=>{});},7000);
     const reply=await bobGenerate("Recent chat with "+name+":\n"+recent+"\n"+name+"'s latest message: \""+latest.body.slice(0,300)+"\"\nWrite Bob's next reply to "+name+".");
+    if(quick)clearTimeout(quick);
     if(!reply)return;
-    await sendMessage(reply,"text",null,c.id,false);bobStore("seen-"+c.id,latest.id);bobStore("next-"+c.id,now+(2+Math.random()*4)*3600000);continue;
+    await sendMessage(reply,"text",null,c.id,false);bobStore("next-"+c.id,now+(2+Math.random()*4)*3600000);continue;
    }
    randoms.push({fid,c,rows,name});
   }
@@ -802,8 +805,7 @@ async function bobAgentTick(){
    const now=Date.now(),next=+bobStore("next-"+c.id)||0;
    if(rows.length&&now<=next)continue;
    if(!next&&rows.length){bobStore("next-"+c.id,now+(1+Math.random()*3)*3600000);continue;}
-   const msg=await bobGenerate(rows.length?"Send "+name+" a random, unprompted, weird message out of nowhere.":"Greet "+name+", who just added you as a friend, in the weirdest way possible.");
-   if(!msg)return;
+   const msg=rows.length?bobFallback():"hello "+name+". i am bob. we are friends now. this is permanent.";
    await sendMessage(msg,"text",null,c.id,false);bobStore("next-"+c.id,now+(2+Math.random()*4)*3600000);
    return; // one random message per tick so replies stay fast
   }
@@ -812,8 +814,8 @@ async function bobAgentTick(){
 }
 const BOB_WORDS="spoon elbow gerald soup drawer moist pigeon teeth button lamp sock yesterday mouth hole knees cart gravel tuesday wet bread humming basement ladder jar wallpaper ham doorknob forever neighbor static gums plank attic cheese velvet sideways breathing bucket lint pickle hallway whisper uncle carpet tongue".split(" ");
 function bobWordsOn(){return bobStore("words")!=="0";}
-const BOB_ARABIC="ابتثجحخدذرزسشصضطظعغفقكلمنهوي";
-function bobWords(){const n=1+Math.floor(Math.random()*4),w=[];for(let i=0;i<n;i++)w.push(Math.random()<.2?BOB_ARABIC[Math.floor(Math.random()*BOB_ARABIC.length)]:BOB_WORDS[Math.floor(Math.random()*BOB_WORDS.length)]);return w.join(" ")+(Math.random()<.3?".":"");}
+const BOB_ARABIC="ابتثجحخدذرزسشصضطظعغفقكلمنهوي",BOB_ARABIC_PHRASES=["مرحبا","أين الزر؟","شوربة","ملعقة","جيرالد","نحن أصدقاء الآن","الحمام مرتفع","ركبتي تهمس","أنا إنسان عادي","يا صديقي","الحمامة تعرف","خبز"];
+function bobWords(){const n=1+Math.floor(Math.random()*4),w=[];for(let i=0;i<n;i++){const r=Math.random();w.push(r<.12?BOB_ARABIC[Math.floor(Math.random()*BOB_ARABIC.length)]:r<.24?BOB_ARABIC_PHRASES[Math.floor(Math.random()*BOB_ARABIC_PHRASES.length)]:BOB_WORDS[Math.floor(Math.random()*BOB_WORDS.length)]);}return w.join(" ")+(Math.random()<.3?".":"");}
 async function bobWordsTick(){if(!state.me||!isBobAccount()||!bobAuto()||!bobWordsOn())return;const friends=state.friendships.filter(f=>f.status==="accepted").map(f=>f.requester===uid()?f.recipient:f.requester);const now=Date.now();for(const fid of friends){const c=directChatWith(fid);if(!c)continue;const due=bobWordsNext.get(c.id);if(due===undefined){bobWordsNext.set(c.id,now+bobWordsGap(fid));continue;}if(now<due)continue;bobWordsNext.set(c.id,now+bobWordsGap(fid));try{await sendMessage(bobWords(),"text",null,c.id,false);}catch{}}}
 const bobWordsNext=new Map(),bobSlow=id=>/^lucas[._]?252$/.test(String(profile(id)?.username||"").toLowerCase()),bobWordsGap=id=>bobSlow(id)?2*3600000:(1+Math.random()*19)*60000;
 setInterval(()=>void bobWordsTick(),30000);
