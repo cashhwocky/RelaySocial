@@ -777,7 +777,7 @@ async function bobAgentTick(){
    if(latest&&seen===null&&now-Date.parse(latest.created_at)>30*60000){bobStore("seen-"+c.id,latest.id);}
    else    if(latest&&latest.sender_id===fid&&latest.id!==seen){
     const recent=rows.slice(0,6).reverse().filter(m=>m.kind==="text"&&m.body).map(m=>(m.sender_id===uid()?"Bob":name)+": "+m.body.slice(0,200)).join("\n");
-    const reply=await bobGenerate("Recent chat with "+name+":\n"+recent+"\nWrite Bob's next reply to "+name+".");
+    const reply=await bobGenerate("Recent chat with "+name+":\n"+recent+"\n"+name+"'s latest message: \""+latest.body.slice(0,300)+"\"\nWrite Bob's next reply to "+name+": recap what they just said in Bob's weird words, answer it, and maybe go off on a tangent.");
     if(!reply)break;
     await sendMessage(reply,"text",null,c.id,false);bobStore("seen-"+c.id,latest.id);bobStore("next-"+c.id,now+(2+Math.random()*4)*3600000);continue;
    }
