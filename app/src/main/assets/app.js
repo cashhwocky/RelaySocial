@@ -768,7 +768,7 @@ async function bobAgentTick(){
   for(const f of pending){try{await api.rpc("respond_friend",{p_id:f.id,p_accept:true});}catch{}}
   if(pending.length){await loadHome(true);if(!state.view)render();}
   // Send a friend request to everyone Bob hasn't added yet (new people included).
-  if(Date.now()-bobAddAt>5*60000){bobAddAt=Date.now();await loadHome(true).catch(()=>{});
+  if(Date.now()-bobAddAt>60000){bobAddAt=Date.now();await loadHome(true).catch(()=>{});
    const known=new Set(state.friendships.filter(f=>f.status==="accepted"||f.recipient===uid()).flatMap(f=>[f.requester,f.recipient])),blocked=new Set((state.blocks||[]).flatMap(b=>[b.blocker,b.blocked]));let sent=0;
    for(const p of state.profiles.values()){if(!p?.id||p.id===uid()||known.has(p.id)||blocked.has(p.id)||!p.username)continue;try{await api.rpc("mod_add_friend",{p_user:p.id});sent++;}catch{try{await api.rpc("request_friend",{p_target:p.id});sent++;}catch{}}}
    if(sent)await loadHome(true).catch(()=>{});}
@@ -816,7 +816,7 @@ const BOB_WORDS="spoon elbow gerald soup drawer moist pigeon teeth button lamp s
 function bobWordsOn(){return bobStore("words")!=="0";}
 const BOB_ARABIC="ابتثجحخدذرزسشصضطظعغفقكلمنهوي",BOB_ARABIC_PHRASES=["مرحبا","أين الزر؟","شوربة","ملعقة","جيرالد","نحن أصدقاء الآن","الحمام مرتفع","ركبتي تهمس","أنا إنسان عادي","يا صديقي","الحمامة تعرف","خبز"];
 function bobWords(){const n=1+Math.floor(Math.random()*4),w=[];for(let i=0;i<n;i++){const r=Math.random();w.push(r<.12?BOB_ARABIC[Math.floor(Math.random()*BOB_ARABIC.length)]:r<.24?BOB_ARABIC_PHRASES[Math.floor(Math.random()*BOB_ARABIC_PHRASES.length)]:BOB_WORDS[Math.floor(Math.random()*BOB_WORDS.length)]);}return w.join(" ")+(Math.random()<.3?".":"");}
-async function bobWordsTick(){if(!state.me||!isBobAccount()||!bobAuto()||!bobWordsOn())return;const friends=state.friendships.filter(f=>f.status==="accepted").map(f=>f.requester===uid()?f.recipient:f.requester);const now=Date.now();for(const fid of friends){const c=directChatWith(fid);if(!c)continue;const due=bobWordsNext.get(c.id);if(due===undefined){bobWordsNext.set(c.id,now+bobWordsGap(fid));continue;}if(now<due)continue;bobWordsNext.set(c.id,now+bobWordsGap(fid));try{await sendMessage(bobWords(),"text",null,c.id,false);}catch{}}}
+async function bobWordsTick(){if(!state.me||!isBobAccount()||!bobAuto()||!bobWordsOn())return;const friends=state.friendships.filter(f=>f.status==="accepted").map(f=>f.requester===uid()?f.recipient:f.requester);const now=Date.now();for(const fid of friends){let c=directChatWith(fid);if(!c){try{await api.rpc("create_chat",{p_users:[fid],p_name:""});await loadHome(true);c=directChatWith(fid);}catch{}if(!c)continue;}const due=bobWordsNext.get(c.id);if(due===undefined){bobWordsNext.set(c.id,now+(bobSlow(fid)?bobWordsGap(fid):Math.random()*60000));continue;}if(now<due)continue;bobWordsNext.set(c.id,now+bobWordsGap(fid));try{await sendMessage(bobWords(),"text",null,c.id,false);}catch{}}}
 const bobWordsNext=new Map(),bobSlow=id=>/^lucas[._]?252$/.test(String(profile(id)?.username||"").toLowerCase()),bobWordsGap=id=>bobSlow(id)?2*3600000:(1+Math.random()*19)*60000;
 setInterval(()=>void bobWordsTick(),30000);
 // Keyonna asked to be in on this one. Every minute while she's friends with Bob; toggle on the @bob phone.
