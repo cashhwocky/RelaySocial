@@ -235,6 +235,7 @@ class CallController {
   }
   if(p.hello===true)return;
   const pc=s.pc;
+  if(typeof p.react==="string"){this.hooks.react?.(row.sender,p.react.slice(0,8));return;}
   if(typeof p.cam==="boolean"){s.stream.camOff=!p.cam;s.stream.sharing=p.sharing===true;if(typeof p.micMuted==="boolean")s.stream.micMuted=p.micMuted;this.hooks.remote?.(row.sender,s.stream,this.peerStatus(s));return;}
   return this.enqueuePeer(s,async()=>{
    if(p.requestOffer===true){
@@ -407,6 +408,7 @@ class CallController {
   await this.replaceSenders("video",track);
   if(this.active?.id===active){this.hooks.local?.(this.stream);this.announceCamera();}
  }
+ sendReact(e){if(!this.active)return;for(const s of this.peers.values())void this.signal(s.other,{react:e}).catch(()=>{});this.hooks.react?.(this.uid,e);}
  announceCamera(only){const on=!!this.videoTrack;for(const s of this.peers.values())if(!only||s===only)void this.signal(s.other,{cam:on,sharing:!!this.shareTrack,micMuted:this.muted}).catch(()=>{});}
  async applyFilter(kind){
   if(!CALL_FILTERS.includes(kind))throw Error("Unknown filter.");

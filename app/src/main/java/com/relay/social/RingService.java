@@ -163,7 +163,7 @@ public final class RingService extends Service {
             String me = SessionStore.userId(this);
             if (me == null || !enabled(this)) { stopRinging(); stopSelf(); return; }
             Updater.notifyIfNew(this);
-            if (chatEnabled(this)) { checkChats(me); checkMentions(me); }
+            if (chatEnabled(this)) { checkChats(me); checkMentions(me); checkSparks(me); }
             else clearChatNotices();
             if (typingEnabled(this)) checkTyping(me);
             else clearTyping();
@@ -299,6 +299,39 @@ public final class RingService extends Service {
                 nm.notify("relay-mention-" + id, ID_MENTION, n);
             }
             st.edit().putString(key, newest).apply();
+        } catch (Exception ignored) {}
+    }
+
+    static final int ID_SPARK = 7206;
+    private long sparksAt = 0;
+    /** Streak saver: warn once a day per chat when a Spark is about to end. */
+    private void checkSparks(String me) {
+        long now = System.currentTimeMillis();
+        if (now - sparksAt < 20 * 60 * 1000L) return;
+        sparksAt = now;
+        try {
+            SessionStore.Response r = SessionStore.api(this, "POST", "/rest/v1/rpc/my_sparks", "{}");
+            if (r == null || r.code >= 300 || !me.equals(SessionStore.userId(this))) return;
+            JSONArray rows = new JSONArray(r.body);
+            android.content.SharedPreferences st = SessionStore.settings(this);
+            String day = new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(new java.util.Date());
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            for (int j = 0; j < rows.length(); j++) {
+                JSONObject row = rows.getJSONObject(j);
+                String cid = row.optString("conversation_id");
+                if (!row.optBoolean("ends_soon", false) || !cid.matches("[0-9a-fA-F-]{36}")) continue;
+                String key = "spark_warn_" + cid;
+                if (day.equals(st.getString(key, ""))) continue;
+                st.edit().putString(key, day).apply();
+                Intent open = new Intent(this, MainActivity.class).setAction("com.relay.social.OPEN_CHAT." + cid)
+                        .putExtra("relay_chat_id", cid).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                PendingIntent pi = PendingIntent.getActivity(this, ("s" + cid).hashCode(), open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                Notification n = new Notification.Builder(this, CHANNEL_CHAT).setSmallIcon(R.drawable.ic_relay_monochrome)
+                        .setContentTitle("⏳ Your " + row.optInt("days", 0) + "-day Spark is about to end")
+                        .setContentText("Send a Flick to keep it going").setContentIntent(pi).setAutoCancel(true)
+                        .setCategory(Notification.CATEGORY_REMINDER).build();
+                nm.notify("relay-spark-" + cid, ID_SPARK, n);
+            }
         } catch (Exception ignored) {}
     }
 

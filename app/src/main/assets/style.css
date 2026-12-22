@@ -1440,3 +1440,42 @@ html.reduce-motion .bob-chat *{animation:none!important}
 .bob-chat.bc-sideways .message-list{transform:rotate(90deg) scale(.6)}
 .bob-chat.bc-tiny .message-list{transform:scale(.35) rotate(8deg)}
 .bob-chat.bc-tiny .chat-head2{filter:invert(1)}
+
+/* Call reactions */
+.call-react-row{position:absolute;z-index:7;left:50%;transform:translateX(-50%);bottom:calc(var(--sab) + 112px);display:flex;gap:4px;background:#1c1c1f;border-radius:30px;padding:6px 8px;box-shadow:0 8px 24px #0009}
+.call-react-row[hidden]{display:none}
+.call-react-row button{font-size:24px;width:40px;height:40px;border-radius:50%;background:none;border:0;transition:transform .15s}
+.call-react-row button:active{transform:scale(1.3)}
+.call-react-float{position:absolute;z-index:8;bottom:calc(var(--sab) + 120px);font-size:38px;pointer-events:none;animation:callreact 2.4s ease-out forwards}
+.call-react-float.theirs{font-size:44px}
+@keyframes callreact{0%{transform:translateY(0) scale(.6);opacity:0}12%{opacity:1;transform:translateY(-20px) scale(1.1)}100%{transform:translateY(-60vh) rotate(25deg) scale(1);opacity:0}}
+html[data-call=card] .call-react-row{position:static;transform:none;margin:8px auto 0;width:max-content}
+
+/* Chat extras */
+.chat-extras{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:0 0 14px}
+.chat-extras button{display:flex;flex-direction:column;align-items:center;gap:5px;background:#1c1c1f;border-radius:16px;padding:12px 4px;font-size:22px;border:0;color:inherit}
+.chat-extras span{font-size:10.5px;color:var(--muted);text-align:center;line-height:1.15}
+.ttt{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.ttt-grid{display:grid;grid-template-columns:repeat(3,52px);gap:5px}
+.ttt-cell{width:52px;height:52px;border-radius:12px;background:#0006;border:1px solid #fff2;font-size:24px;font-weight:900;color:#fff}
+.ttt-cell:not([disabled]){background:#fff1;border-color:var(--accent)}
+.ttt small,.loc-card small{color:var(--muted)}
+.ball8{display:flex;flex-direction:column;gap:6px}.ball8 span{font-size:18px;font-weight:800;color:#b79cff}
+.wyr{display:flex;flex-direction:column;gap:6px;min-width:200px}.wyr button{background:#fff1;border:1px solid #fff2;border-radius:12px;padding:9px 12px;text-align:left;color:inherit;font-weight:600}
+.loc-card{display:flex;flex-direction:column;gap:6px}
+.loc-map{position:relative;width:210px;height:210px;border-radius:14px;overflow:hidden;display:grid;grid-template-columns:repeat(3,70px)}
+.loc-map img{width:70px;height:70px;display:block}
+.loc-map i{position:absolute;transform:translate(-50%,-100%);font-style:normal;font-size:26px}
+.sys-pill{font-size:12.5px;color:var(--muted);text-align:center}
+
+/* Profile song */
+.song-row{display:flex;align-items:center;gap:6px;margin-top:8px;justify-content:inherit}
+.you2 .song-row{justify-content:center}
+.song-pill{display:inline-flex;align-items:center;gap:7px;background:#1c1c1f;border:1px solid #2c2c30;color:inherit;border-radius:999px;padding:7px 12px;font-size:13px;font-weight:700;max-width:240px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.song-pill.add{color:var(--muted);font-weight:600}
+.song-x{width:28px;height:28px;border-radius:50%;background:#1c1c1f;border:0;color:var(--muted)}
+.song-pill .eq{display:inline-flex;gap:2px;align-items:flex-end;height:12px}
+.song-pill .eq i{width:3px;height:4px;background:var(--accent,#b79cff);border-radius:2px}
+.song-pill.playing .eq i{animation:songeq .8s ease-in-out infinite}.song-pill.playing .eq i:nth-child(2){animation-delay:.2s}.song-pill.playing .eq i:nth-child(3){animation-delay:.4s}
+@keyframes songeq{50%{height:12px}}
+.extrabtn{font-size:16px!important}

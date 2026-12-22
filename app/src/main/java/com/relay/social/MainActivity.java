@@ -139,7 +139,14 @@ public final class MainActivity extends Activity {
                 }catch(Exception e){return denied();}
             }
         });
+        s.setGeolocationEnabled(true);
         web.setWebChromeClient(new WebChromeClient(){
+            // One-time "send my location" in chats. Only the app's own page can ask.
+            @Override public void onGeolocationPermissionsShowPrompt(String origin,android.webkit.GeolocationPermissions.Callback cb){
+                if(!isTrustedOrigin(Uri.parse(origin))){cb.invoke(origin,false,false);return;}
+                if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED||checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED){cb.invoke(origin,true,false);return;}
+                geoOrigin=origin;geoCallback=cb;requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},GEO_PERMISSION);
+            }
             @Override public Bitmap getDefaultVideoPoster(){
                 Bitmap poster=Bitmap.createBitmap(1,1,Bitmap.Config.ARGB_8888);
                 poster.eraseColor(Color.BLACK);
@@ -240,7 +247,11 @@ public final class MainActivity extends Activity {
         super.onRequestPermissionsResult(code,perms,grants);
         if(code==MEDIA_PERMISSIONS&&pendingMedia!=null){PermissionRequest r=pendingMedia;pendingMedia=null;grantMedia(r);}
         if(code==NOTIFY_PERMISSION){RingService.ensure(this);askNextCallPermission();}
+        if(code==GEO_PERMISSION&&geoCallback!=null){boolean ok=false;for(int g:grants)ok|=g==android.content.pm.PackageManager.PERMISSION_GRANTED;geoCallback.invoke(geoOrigin,ok,false);geoCallback=null;geoOrigin=null;}
     }
+    private static final int GEO_PERMISSION=8807;
+    private String geoOrigin;
+    private android.webkit.GeolocationPermissions.Callback geoCallback;
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
         if(request==FILE_PICKER&&pendingFile!=null){
