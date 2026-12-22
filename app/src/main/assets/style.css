@@ -1345,3 +1345,5 @@ html[data-style=default] .you2:not(.is-mod) .splash-bg,html[data-style=default] 
 .home-connection{padding:9px 12px;margin:8px 0;border-radius:12px;background:var(--surface-2,#242429);color:var(--muted,#aaa);gap:12px;font-size:12px;line-height:1.4}
 .home-connection[hidden]{display:none}
 .home-connection span{flex:1}
+
+.bob-mark { background: #27323b; color: #fff; font-size: 21px; }

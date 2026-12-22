@@ -1,0 +1,6 @@
+# Relay call transport
+Signaling notifications use Supabase Realtime, with authenticated REST polling as a fallback. A new peer-generation ID prevents stale SDP from older sessions. An optional TURN relay is needed for networks that cannot establish direct peer connections. STUN alone does not provide that capability.
+
+The database patch exposes short-lived TURN credentials only to authenticated, joined call participants. An administrator can configure a compatible managed or self-hosted TURN instance using coturn REST authentication, storing its URL list and shared secret in the Supabase Vault as `relay_turn_config`. Its value is a JSON object with `urls` (an array of turn/turns URL strings) and `secret` (a strong unique shared secret of at least 32 characters). Do not put the secret in this repository or the app. A reachable, adult-administered server with appropriate security, quotas, and firewall rules is needed; never configure an open public relay. No paid service is enabled by this code.
+
+The iOS web app can attempt to restore interrupted microphone playback on foreground return. A backgrounded browser/PWA cannot promise ongoing microphone access, even with picture-in-picture. Reliable iOS background VoIP requires native audio session/background calling integration and testing on real iPhones.

@@ -63,3 +63,34 @@ test("removed participant callbacks cannot be treated as current",()=>{
  const s={other:"peer",pc:{signalingState:"stable",close(){this.signalingState="closed";}}};c.peers.set("peer",s);
  assert(c.isCurrent(s));c.removePeer("peer");assert(!c.isCurrent(s));assert.equal(removed,1);assert.equal(c.peers.size,0);
 });
+
+test("Realtime notification socket authenticates in the join frame, scopes wakeups, and closes cleanly",()=>{
+ const source=fs.readFileSync(path.join(root,"calls.js"),"utf8");
+ const sent=[];let socket,wakes=0;
+ class WS {constructor(url){this.url=url;this.readyState=1;socket=this;}send(text){sent.push(JSON.parse(text));}close(){this.readyState=3;this.onclose?.();}}
+ const cx=vm.createContext({window:{WebSocket:WS},URL,URLSearchParams,setTimeout,clearTimeout,setInterval,clearInterval});
+ vm.runInContext("const global=window;"+source.slice(source.indexOf("class CallSignalWake"),source.indexOf("class CallController"))+"\nwindow.Wake=CallSignalWake;",cx);
+ const api={url:"https://example.invalid",key:"public-key",session:{access_token:"private-token",user:{id:"user"}}};
+ const w=new cx.window.Wake(api,{id:"call",userId:"user"},()=>wakes++);w.start();socket.onopen();
+ assert(!socket.url.includes("private-token"));assert.equal(sent[0].payload.access_token,"private-token");
+ assert.equal(sent[0].payload.config.postgres_changes[0].filter,"receiver=eq.user");
+ const emit=(event,payload,ref)=>socket.onmessage({data:JSON.stringify({topic:w.topic,event,payload,ref})});
+ emit("phx_reply",{status:"ok"},sent[0].ref);assert.equal(wakes,1);
+ emit("postgres_changes",{data:{schema:"public",table:"call_signals",record:{call_id:"other",receiver:"user"}}});assert.equal(wakes,1);
+ emit("postgres_changes",{data:{schema:"public",table:"call_signals",record:{call_id:"call",receiver:"user"}}});assert.equal(wakes,2);
+ w.stop();assert.equal(w.ready,false);assert.equal(socket.readyState,3);
+});
+test("TURN credentials are requested per active call and applied without exposing a server-side key",async()=>{
+ const source=fs.readFileSync(path.join(root,"calls.js"),"utf8"),cx=vm.createContext({window:{},setTimeout,clearTimeout});
+ vm.runInContext(source,cx);let config;const api={rpc:async(name,p)=>{assert.equal(name,"relay_call_ice_servers");assert.equal(p.p_call,"call");return {iceServers:[{urls:["turn:relay.invalid:3478"],username:"exp:user",credential:"temporary"}]};}};
+ const c=new cx.window.RelayCalls(api,{iceServers:[{urls:"stun:example.invalid"}]},{});c.active={id:"call",userId:"user"};c.peers.set("peer",{other:"peer",pc:{getConfiguration:()=>({}),setConfiguration:v=>config=v,connectionState:"connected"}});
+ await c.loadIceServers();assert.equal(c.turnAvailable,true);assert.equal(config.iceServers.length,2);assert.equal(config.iceServers[1].credential,"temporary");
+});
+test("kick waits for the authoritative moderator RPC before removing the peer",async()=>{
+ const cx=vm.createContext({window:{},clearTimeout});vm.runInContext(fs.readFileSync(path.join(root,"calls.js"),"utf8"),cx);
+ let rejected=true,removed=0;
+ const c=new cx.window.RelayCalls({rpc:async(name,p)=>{assert.equal(name,"kick_call_member");assert.equal(p.p_user,"peer");if(rejected)throw Error("Moderators only");}},{},{remove:()=>removed++});
+ c.active={id:"call",userId:"me"};c.peers.set("peer",{other:"peer",pc:{close(){}}});c.tick=async()=>{};
+ await assert.rejects(c.kickPeer("peer"),/Moderators/);assert.equal(c.peers.size,1);assert.equal(removed,0);
+ rejected=false;await c.kickPeer("peer");assert.equal(c.peers.size,0);assert.equal(removed,1);
+});

@@ -65,14 +65,13 @@ test("dual moderator theme is only for two accepted moderators in a direct conve
  assert.equal(vm.runInContext('modPair({id:"c",kind:"group"},"a","b")',ctx),false);
  assert.equal(vm.runInContext('modPair({id:"c",kind:"direct"},"a","other")',ctx),false);
 });
-test("owner restriction disables the microphone and releasing it never unmutes",()=>{
- const ctx=vm.createContext({Set,Error});
- vm.runInContext(calls.slice(calls.indexOf(" applyOwnerMutes(rows)"),calls.indexOf(" peerStatus(s)")).replace(/^ /gm,"").replace(/^applyOwnerMutes/m,"function applyOwnerMutes").replace(/^async setOwnerMute/m,"async function setOwnerMute").replace(/^toggleMute/m,"function toggleMute"),ctx);
- const track={enabled:true};
- const c={uid:"me",muted:false,audioTrack:track,ownerMutes:new Set(),peers:new Map(),hooks:{},announceCamera(){}};
- ctx.c=c;
- vm.runInContext('applyOwnerMutes.call(c,[{user_id:"me"}])',ctx);assert.equal(track.enabled,false);assert.equal(c.muted,true);
- vm.runInContext('toggleMute.call(c)',ctx);assert.equal(track.enabled,false);
- vm.runInContext('applyOwnerMutes.call(c,[])',ctx);assert.equal(track.enabled,false);assert.equal(c.muted,true);
- vm.runInContext('toggleMute.call(c)',ctx);assert.equal(track.enabled,true);
+test("owner mute only releases or unmutes upon explicit participant action",async()=>{
+ const ctx=vm.createContext({window:{},setTimeout,clearTimeout});
+ vm.runInContext(calls,ctx);
+ let released=0;const c=new ctx.window.RelayCalls({delete:async(table,q)=>{assert.equal(table,"call_owner_mutes");assert.equal(q.user_id,"eq.me");released++;}}, {}, {});
+ c.active={id:"call",userId:"me"};const track={enabled:true,readyState:"live"};c.audioTrack=track;c.announceCamera=()=>{};
+ c.applyOwnerMutes([{user_id:"me"}]);assert.equal(track.enabled,false);assert.equal(c.muted,true);
+ await c.toggleMute();assert.equal(released,1);assert.equal(track.enabled,true);assert.equal(c.muted,false);
+ c.applyOwnerMutes([{user_id:"me"}]);c.applyOwnerMutes([]);assert.equal(track.enabled,false);assert.equal(c.muted,true);
+ await c.toggleMute();assert.equal(track.enabled,true);
 });

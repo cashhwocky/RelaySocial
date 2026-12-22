@@ -42,9 +42,15 @@ with sync_playwright() as p:
        }
        if([...clients.values()].some(c=>c.peers.size!==3||c.peers.has(c.uid)))throw Error('Duplicate/self peer detected');
        await wait(async()=>{const stats=await Promise.all([...first.peers.values()].map(s=>s.pc.getStats()));return stats.every(report=>[...report.values()].some(r=>r.type==='outbound-rtp'&&r.kind==='audio'&&r.bytesSent>0));});
-       return {participants:clients.size,connectedPairs: [...clients.values()].reduce((n,c)=>n+c.peers.size,0)/2,allAudioReceived:true,cameraToggleCycles:2,microphonePreserved:true};
+       // Simulate a suspended/killed client re-opening the same account without ending
+       // the group call. Its peers must discard only the old generation.
+       const returning=ids[2],old=clients.get(returning),oldPeer=first.peers.get(returning);
+       await old.leave(false);await newClient(returning).join(call,'group','voice');
+       await wait(()=>first.peers.get(returning)!==oldPeer&&[...clients.values()].every(c=>c.peers.size===3&&[...c.peers.values()].every(s=>c.peerStatus(s)==='connected'&&s.stream.getAudioTracks().length===1)),25000);
+       await wait(async()=>{const stats=await Promise.all([...clients.values()].flatMap(c=>[...c.peers.values()].map(s=>s.pc.getStats())));return stats.every(report=>[...report.values()].some(r=>r.type==='inbound-rtp'&&r.kind==='audio'&&r.bytesReceived>0));},15000);
+       return {rejoinedSameAccount:true,participants:clients.size,connectedPairs: [...clients.values()].reduce((n,c)=>n+c.peers.size,0)/2,allAudioReceived:true,cameraToggleCycles:2,microphonePreserved:true};
       }finally{await Promise.all([...clients.values()].map(c=>c.leave(false)));}
     }""")
     print(results)
-    assert results["participants"]==4 and results["connectedPairs"]==6 and results["microphonePreserved"]
+    assert results["participants"]==4 and results["connectedPairs"]==6 and results["microphonePreserved"] and results["rejoinedSameAccount"]
     browser.close()

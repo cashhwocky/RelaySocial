@@ -1,1 +1,1 @@
-window.RELAY_CONFIG = Object.freeze({"url":"https://czvuyxdbbzradtpfhojr.supabase.co","publishableKey":"sb_publishable_saiAjPyZf4yrkxq2r3Z2vQ_HapEtMYT","iceServers":[{"urls":"stun:stun.l.google.com:19302"},{"urls":"stun:stun1.l.google.com:19302"}]});
+window.RELAY_CONFIG = Object.freeze({"url":"https://czvuyxdbbzradtpfhojr.supabase.co","publishableKey":"sb_publishable_saiAjPyZf4yrkxq2r3Z2vQ_HapEtMYT","iceServers":[{"urls":"stun:stun.l.google.com:19302"},{"urls":"stun:stun1.l.google.com:19302"},{"urls":"stun:stun.cloudflare.com:3478"}]});

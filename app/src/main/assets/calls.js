@@ -67,9 +67,44 @@ class CallFilterPipeline {
  dispose(){if(this.closed)return;this.closed=true;clearInterval(this.timer);if(this.output)this.output.stop();if(this.video){this.video.pause();this.video.srcObject=null;this.video.remove();}this.face=null;this.detector=null;}
 }
 
+// A socket only wakes the existing authenticated REST signaling reader. It never
+// creates a peer from an unsolicited event or bypasses the database's RLS checks.
+class CallSignalWake {
+ constructor(api,active,wake){
+  this.api=api;this.active=active;this.wake=wake;this.ref=0;this.ready=false;this.closed=false;this.delay=1000;this.topic="realtime:relay-call-"+active.id+"-"+active.userId;
+ }
+ send(event,payload,topic=this.topic){if(this.ws?.readyState!==1)return null;const ref=String(++this.ref);this.ws.send(JSON.stringify({topic,event,payload,ref,join_ref:topic===this.topic?this.joinRef:null}));return ref;}
+ start(){
+  if(this.closed||this.ws||!this.api.url||!this.api.key||!this.api.session?.access_token||typeof global.WebSocket!=="function")return;
+  let url;try{url=new URL(this.api.url);if(url.protocol!=="https:")return;url.protocol="wss:";url.pathname="/realtime/v1/websocket";url.search=new URLSearchParams({apikey:this.api.key,vsn:"1.0.0"}).toString();}catch{return;}
+  let ws;try{ws=new global.WebSocket(url.toString());}catch{return;}this.ws=ws;this.lastHeartbeat=0;this.lastHeartbeatAck=true;
+  ws.onopen=()=>{if(this.closed||this.ws!==ws)return;this.token=this.api.session?.access_token;this.joinRef=String(this.ref+1);
+   this.send("phx_join",{config:{broadcast:{ack:false,self:false},presence:{enabled:false},private:false,postgres_changes:[
+    {event:"INSERT",schema:"public",table:"call_signals",filter:"receiver=eq."+this.active.userId},
+    {event:"INSERT",schema:"public",table:"call_members",filter:"call_id=eq."+this.active.id},
+    {event:"UPDATE",schema:"public",table:"call_members",filter:"call_id=eq."+this.active.id}
+   ]},access_token:this.token});
+   this.heartbeat=setInterval(()=>{if(this.ws!==ws||this.closed)return;const token=this.api.session?.access_token;if(!token||this.api.session?.user?.id!==this.active.userId){this.stop();return;}if(this.lastHeartbeat&&!this.lastHeartbeatAck&&Date.now()-this.lastHeartbeat>=19000){ws.close();return;}if(token!==this.token){this.token=token;this.send("access_token",{access_token:token});}this.lastHeartbeat=Date.now();this.lastHeartbeatAck=false;this.heartbeatRef=this.send("heartbeat",{},"phoenix");},20000);
+  };
+  ws.onmessage=e=>{if(this.closed||this.ws!==ws)return;let msg;try{msg=JSON.parse(e.data);}catch{return;}
+   if(msg.topic==="phoenix"&&msg.ref===this.heartbeatRef&&msg.event==="phx_reply"){this.lastHeartbeatAck=true;return;}
+   if(msg.topic!==this.topic)return;
+   if(msg.event==="phx_reply"&&msg.ref===this.joinRef){if(msg.payload?.status==="ok"){this.ready=true;this.delay=1000;this.wake();}else ws.close();return;}
+   if(msg.event==="postgres_changes"){const data=msg.payload?.data;
+    if(data?.schema==="public"&&((data.table==="call_signals"&&data.record?.call_id===this.active.id&&data.record?.receiver===this.active.userId)||(data.table==="call_members"&&data.record?.call_id===this.active.id)))this.wake();
+   }
+   if(msg.event==="phx_error"||msg.event==="phx_close")ws.close();
+  };
+  ws.onerror=()=>{try{ws.close();}catch{}};
+  ws.onclose=()=>{if(this.ws!==ws)return;this.ws=null;this.ready=false;clearInterval(this.heartbeat);if(!this.closed){this.retry=setTimeout(()=>this.start(),this.delay);this.delay=Math.min(15000,this.delay*2);}};
+ }
+ refresh(){if(this.closed)return;const ws=this.ws;this.ws=null;this.ready=false;clearTimeout(this.retry);clearInterval(this.heartbeat);this.lastHeartbeat=0;try{ws?.close();}catch{}this.start();}
+ stop(){this.closed=true;clearTimeout(this.retry);clearInterval(this.heartbeat);const ws=this.ws;this.ws=null;this.ready=false;try{ws?.close();}catch{}}
+}
+
 class CallController {
  constructor(api,config,hooks={}){
-  this.api=api;this.cfg=config;this.hooks=hooks;this.active=null;this.peers=new Map();this.stream=null;this.videoTrack=null;this.cameraTrack=null;this.filterPipe=null;this.pendingFilterPipe=null;this.filter="none";this.audioTrack=null;this.timer=null;this.ticking=false;this.lastSignal=0;this.lastBeat=0;this.muted=false;this.speaker=true;this.facing="user";this.startedAt=0;this.joining=false;this.videoBusy=false;this.shareTrack=null;this.resumeBusy=false;this.ownerMutes=new Set();
+  this.api=api;this.cfg=config;this.hooks=hooks;this.active=null;this.peers=new Map();this.stream=null;this.videoTrack=null;this.cameraTrack=null;this.filterPipe=null;this.pendingFilterPipe=null;this.filter="none";this.audioTrack=null;this.timer=null;this.ticking=false;this.lastSignal=0;this.lastBeat=0;this.muted=false;this.speaker=true;this.facing="user";this.startedAt=0;this.joining=false;this.videoBusy=false;this.shareTrack=null;this.resumeBusy=false;this.ownerMutes=new Set();this.iceServers=this.cfg.iceServers||[];this.retiredGenerations=new Map();this.lastTickAt=0;this.tickPending=false;
  }
  get uid(){return this.active?.userId||this.api.session?.user?.id;}
  isCurrent(s){return !!this.active&&this.peers.get(s.other)===s&&s.pc.signalingState!=="closed";}
@@ -93,11 +128,11 @@ class CallController {
   }catch(e){stream?.getTracks().forEach(t=>t.stop());try{await this.api.rpc("leave_call",{p_call:id,p_state:"declined"});}catch{}throw new Error("Allow the microphone to join a call.");}
   finally{this.joining=false;}
   if(this.api.session?.user?.id!==userId){stream.getTracks().forEach(t=>t.stop());throw Error("Session changed.");}
-  this.active={id,conversation,mode,userId,generation:crypto.randomUUID()};try{if(navigator.audioSession)navigator.audioSession.type="play-and-record";}catch{}this.stream=stream;this.audioTrack=stream.getAudioTracks()[0];this.audioTrack.enabled=true;this.videoTrack=stream.getVideoTracks()[0]||null;this.cameraTrack=this.videoTrack;this.filter="none";this.muted=false;this.ownerMutes.clear();this.speaker=mode==="video";this.lastSignal=0;this.lastBeat=0;this.startedAt=Date.now();this.signalSince=new Date(this.startedAt-30000).toISOString();
+  this.active={id,conversation,mode,userId,generation:crypto.randomUUID()};try{if(navigator.audioSession)navigator.audioSession.type="play-and-record";}catch{}this.stream=stream;this.audioTrack=stream.getAudioTracks()[0];this.audioTrack.enabled=true;this.videoTrack=stream.getVideoTracks()[0]||null;this.cameraTrack=this.videoTrack;this.filter="none";this.muted=false;this.ownerMutes.clear();this.speaker=mode==="video";this.lastSignal=0;this.lastBeat=0;this.startedAt=Date.now();this.retiredGenerations.clear();this.iceServers=this.cfg.iceServers||[];this.tickPending=false;this.lastTickAt=0;this.signalSince=new Date(this.startedAt-30000).toISOString();
   if(this.cameraTrack)this.watchCamera(this.cameraTrack);
   this.watchAudio(this.audioTrack);
   try{
-   await this.beat();this.native(true);this.hooks.change?.();this.hooks.local?.(stream);if(wantsVideo&&!this.videoTrack)this.hooks.error?.(new Error("Camera unavailable. Voice is connected; turn video on when ready."));this.timer=setInterval(()=>void this.tick(),800);void this.tick();
+   await this.beat();const active=this.active;void this.loadIceServers(active);this.signalWake=new CallSignalWake(this.api,active,()=>void this.tick(true));this.signalWake.start();this.native(true);this.hooks.change?.();this.hooks.local?.(stream);if(wantsVideo&&!this.videoTrack)this.hooks.error?.(new Error("Camera unavailable. Voice is connected; turn video on when ready."));this.timer=setInterval(()=>void this.tick(),800);void this.tick(true);
   }catch(e){await this.leave();throw e;}
  }
  async beat(){
@@ -112,15 +147,28 @@ class CallController {
   catch(e){throw new Error(/row-level/i.test(String(e.message))?"This call has ended.":e.message);}
   if(this.active===active)this.lastBeat=Date.now();
  }
+ async loadIceServers(active=this.active){
+  if(!active||this.active!==active)return;
+  try{
+   const result=await this.api.rpc("relay_call_ice_servers",{p_call:active.id});
+   if(this.active!==active||!Array.isArray(result?.iceServers))return;
+   const servers=result.iceServers.filter(x=>x&&Array.isArray(x.urls)&&x.urls.length&&x.urls.every(u=>typeof u==="string"&&/^turns?:[^\s]+$/i.test(u))&&typeof x.username==="string"&&typeof x.credential==="string");
+   if(!servers.length)return;
+   this.iceServers=[...(this.cfg.iceServers||[]),...servers];this.turnAvailable=true;
+   for(const s of this.peers.values())try{s.pc.setConfiguration({...s.pc.getConfiguration(),iceServers:this.iceServers});if(this.peerStatus(s)!=="connected"){s.restarts=0;this.scheduleRecovery(s);}}catch{}
+   clearTimeout(this.iceRefresh);const expires=Number(result.expiresAt)*1000;if(Number.isFinite(expires))this.iceRefresh=setTimeout(()=>void this.loadIceServers(active),Math.max(30000,expires-Date.now()-600000));
+  }catch{/* A configured relay is optional. Keep direct calling available. */}
+ }
  async signal(other,payload){
   if(!this.active||!this.validPeer(other)||this.api.session?.user?.id!==this.uid)return;
-  await this.api.insert("call_signals",{call_id:this.active.id,sender:this.uid,receiver:other,payload},{returning:false});
+  const generation=this.active.generation,remote=this.peers.get(other)?.remoteGeneration;
+  await this.api.insert("call_signals",{call_id:this.active.id,sender:this.uid,receiver:other,payload:{...payload,...(generation?{generation}:{}),...(remote&&!payload.hello?{targetGeneration:remote}:{})}},{returning:false});
  }
- peer(other){
+ peer(other,remoteGeneration=null){
   if(!this.active||!this.validPeer(other))return null;
   if(this.peers.has(other))return this.peers.get(other);
-  const pc=new RTCPeerConnection({iceServers:this.cfg.iceServers||[]});
-  const state={pc,other,stream:new MediaStream(),offerer:this.uid<other,offerId:null,remoteOfferId:null,legacy:false,pendingIce:[],videoSender:null,audioSender:null,restartTimer:null,restarts:0,hadConnection:false,queue:Promise.resolve(),offerAt:0,requestAt:0,createdAt:Date.now(),lastRequestId:null,lastAnswer:null,localIce:[],iceTimer:null};
+  const pc=new RTCPeerConnection({iceServers:this.iceServers||this.cfg.iceServers||[]});
+  const state={pc,other,remoteGeneration,stream:new MediaStream(),offerer:this.uid<other,offerId:null,remoteOfferId:null,legacy:false,pendingIce:[],videoSender:null,audioSender:null,restartTimer:null,restarts:0,hadConnection:false,queue:Promise.resolve(),offerAt:0,requestAt:0,createdAt:Date.now(),lastRequestId:null,lastAnswer:null,localIce:[],iceTimer:null};
   this.peers.set(other,state);
   // The offerer reserves media sections in a fixed order. The answerer binds offered transceivers.
   if(state.offerer){state.audioSender=pc.addTransceiver(this.audioTrack||"audio",{direction:"sendrecv",...(this.audioTrack?{streams:[this.stream]}:{})}).sender;
@@ -142,6 +190,7 @@ class CallController {
   };
   pc.onconnectionstatechange=pc.oniceconnectionstatechange=()=>this.onPeerState(state);
   this.hooks.remote?.(other,state.stream,"connecting");
+  if(this.active.generation)void this.signal(other,{hello:true}).catch(()=>{});
   if(state.offerer)this.enqueuePeer(state,()=>this.makeOffer(state));
   else this.requestOffer(state);
   this.announceCamera(state);
@@ -169,7 +218,21 @@ class CallController {
  async flushIce(s,id){const rows=s.pendingIce.splice(0);for(const item of rows){if(item.id&&id&&item.id!==id)continue;try{await s.pc.addIceCandidate(item.candidate);}catch{}}}
  async ingest(row){
   if(!this.active||row.receiver!==this.uid||row.sender===this.uid)return;
-  const s=this.peer(row.sender);if(!s)return;const pc=s.pc,p=row.payload||{};
+  let s=this.peer(row.sender);if(!s)return;const p=row.payload||{};
+  if(p.targetGeneration&&this.active.generation&&p.targetGeneration!==this.active.generation)return;
+  if(typeof p.generation==="string"&&p.generation.length<=64){
+   const retired=this.retiredGenerations.get(row.sender)||new Set();
+   if(retired.has(p.generation))return;
+   if(s.remoteGeneration&&s.remoteGeneration!==p.generation){
+    // Only the explicit hello establishes a new peer after a device reload.
+    // A late candidate or answer from a superseded connection cannot reset it.
+    if(p.hello!==true)return;
+    retired.add(s.remoteGeneration);this.retiredGenerations.set(row.sender,retired);
+    this.removePeer(row.sender);s=this.peer(row.sender,p.generation);if(!s)return;
+   }else s.remoteGeneration=p.generation;
+  }
+  if(p.hello===true)return;
+  const pc=s.pc;
   if(typeof p.cam==="boolean"){s.stream.camOff=!p.cam;s.stream.sharing=p.sharing===true;if(typeof p.micMuted==="boolean")s.stream.micMuted=p.micMuted;this.hooks.remote?.(row.sender,s.stream,this.peerStatus(s));return;}
   return this.enqueuePeer(s,async()=>{
    if(p.requestOffer===true){
@@ -225,8 +288,11 @@ class CallController {
   if(peer&&this.peerStatus(peer)==="connected")return true;
   return Number.isFinite(age)&&age<180000;
  }
- async tick(){
-  if(!this.active||this.ticking)return;
+ async tick(wake=false){
+  if(!this.active)return;
+  if(this.ticking){if(wake)this.tickPending=true;return;}
+  if(!wake&&this.signalWake?.ready&&this.peers.size&&[...this.peers.values()].every(s=>this.peerStatus(s)==="connected")&&Date.now()-this.lastTickAt<2400)return;
+  this.lastTickAt=Date.now();
   const active=this.active,current=active.id;
   if(this.api.session?.user?.id!==this.uid){await this.leave(false);return;}
   this.ticking=true;
@@ -253,14 +319,22 @@ class CallController {
    if(this.active!==active)return;
    for(const s of this.peers.values())if(this.peerStatus(s)!=="connected"&&Date.now()-Math.max(s.offerAt,s.requestAt,s.createdAt)>6500)this.scheduleRecovery(s);
    this.hooks.participants?.(remote.size+1);
-  }catch(e){if(this.active===active)this.hooks.error?.(e);}finally{this.ticking=false;}
+  }catch(e){if(this.active===active)this.hooks.error?.(e);}finally{this.ticking=false;if(this.active===active&&this.tickPending){this.tickPending=false;void this.tick(true);}}
  }
- applyOwnerMutes(rows){const before=this.ownerMutes;const next=new Set(rows.map(m=>m.user_id));if(before.size===next.size&&[...before].every(id=>next.has(id)))return;this.ownerMutes=next;if(next.has(this.uid)&&!this.muted){this.muted=true;if(this.audioTrack)this.audioTrack.enabled=false;this.announceCamera();this.hooks.error?.(new Error("Your microphone was muted by the call moderator."));}
+ applyOwnerMutes(rows){const before=this.ownerMutes;const next=new Set(rows.map(m=>m.user_id));if(before.size===next.size&&[...before].every(id=>next.has(id)))return;this.ownerMutes=next;if(next.has(this.uid)&&!this.muted){this.muted=true;if(this.audioTrack)this.audioTrack.enabled=false;this.announceCamera();this.hooks.error?.(new Error("Your microphone was muted by the owner. Tap Unmute to speak again."));}
   // Clearing a restriction never turns the microphone back on.
   this.hooks.local?.(this.stream);for(const s of this.peers.values())this.hooks.remote?.(s.other,s.stream,this.peerStatus(s));
  }
  async setOwnerMute(target,on){if(!this.active||target===this.uid||!this.peers.has(target))throw Error("This participant is unavailable.");const call=this.active.id;if(on)await this.api.insert("call_owner_mutes",{call_id:call,user_id:target},{returning:false});else await this.api.delete("call_owner_mutes",{call_id:"eq."+call,user_id:"eq."+target});if(this.active?.id===call){const next=new Set(this.ownerMutes);if(on)next.add(target);else next.delete(target);this.applyOwnerMutes([...next].map(user_id=>({user_id})));}}
- toggleMute(){if(!this.audioTrack)return false;if(this.ownerMutes.has(this.uid)){this.hooks.error?.(new Error("The call moderator has muted your microphone."));return true;}this.muted=!this.muted;this.audioTrack.enabled=!this.muted;this.announceCamera();return this.muted;}
+ async kickPeer(target){if(!this.active||target===this.uid||!this.peers.has(target))throw Error("Participant is unavailable.");const active=this.active;await this.api.rpc("kick_call_member",{p_call:active.id,p_user:target});if(this.active===active){this.removePeer(target);void this.tick(true);}}
+ async toggleMute(){
+  if(!this.active||!this.audioTrack)return false;const active=this.active;
+  if(this.ownerMutes.has(this.uid)){
+   await this.api.delete("call_owner_mutes",{call_id:"eq."+active.id,user_id:"eq."+this.uid});
+   if(this.active!==active)return true;this.ownerMutes.delete(this.uid);this.muted=true;
+  }
+  this.muted=!this.muted;this.audioTrack.enabled=!this.muted;if(!this.muted&&(this.audioTrack.readyState==="ended"||this.audioTrack.muted))void this.resumeMedia();this.announceCamera();this.hooks.local?.(this.stream);return this.muted;
+ }
  peerStatus(s){
   const pc=s.pc,ice=pc.iceConnectionState;
   if(pc.connectionState==="failed"||ice==="failed")return "failed";
@@ -277,7 +351,7 @@ class CallController {
   if(status==="failed"||status==="disconnected")this.scheduleRecovery(s);
   if(status==="failed"&&s.restarts>=3)this.hooks.error?.(new Error("Connection failed. Try reconnecting or another network."));
  }
- reconnect(){for(const s of this.peers.values()){if(this.peerStatus(s)==="connected")continue;clearTimeout(s.restartTimer);s.restartTimer=null;s.restarts=0;if(s.offerer)this.enqueuePeer(s,()=>this.makeOffer(s,true));else this.requestOffer(s);}void this.tick();}
+ reconnect(){if(!this.turnAvailable)void this.loadIceServers();for(const s of this.peers.values()){if(this.peerStatus(s)==="connected")continue;clearTimeout(s.restartTimer);s.restartTimer=null;s.restarts=0;if(s.offerer)this.enqueuePeer(s,()=>this.makeOffer(s,true));else this.requestOffer(s);}void this.tick();}
  watchAudio(track){track.onended=()=>{if(this.active&&this.audioTrack===track){this.hooks.error?.(new Error("Microphone disconnected. Tap Enable audio to restore."));if(!global.document?.hidden)void this.resumeMedia();}};track.onunmute=()=>{if(this.active&&this.audioTrack===track)this.hooks.local?.(this.stream);};track.onmute=()=>{if(global.document?.hidden)return;setTimeout(()=>{if(this.active&&this.audioTrack===track&&track.muted&&!global.document?.hidden)void this.resumeMedia();},1000);};}
  async replaceSenders(kind,track){
   await Promise.allSettled([...this.peers.values()].map(async s=>{
@@ -285,19 +359,19 @@ class CallController {
    try{await sender.replaceTrack(track);}catch{if(this.isCurrent(s)){if(this.peerStatus(s)==="connected"){if(s.offerer)this.enqueuePeer(s,()=>this.makeOffer(s,true));else this.requestOffer(s);}else this.scheduleRecovery(s);}}
   }));
  }
- async resumeMedia(){
+ async resumeMedia(forceMic=false){
   if(!this.active||this.resumeBusy)return;
-  this.resumeBusy=true;const id=this.active.id;
+  this.resumeBusy=true;const active=this.active,id=active.id;
   try{
    try{if(navigator.audioSession)navigator.audioSession.type="play-and-record";}catch{}
-   void this.tick();
-   if(!this.audioTrack||this.audioTrack.readyState==="ended"||this.audioTrack.muted){
+   if(forceMic)this.signalWake?.refresh();void this.tick(true);
+   if(!this.muted&&!this.ownerMutes.has(this.uid)&&(!this.audioTrack||this.audioTrack.readyState==="ended"||this.audioTrack.muted||forceMic)){
     const media=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false}),next=media.getAudioTracks()[0];
-    if(!next||this.active?.id!==id){media.getTracks().forEach(t=>t.stop());return;}
+    if(!next||this.active!==active){media.getTracks().forEach(t=>t.stop());return;}
     next.enabled=!this.muted&&!this.ownerMutes.has(this.uid);const old=this.audioTrack;
     if(old)this.stream.removeTrack(old);this.audioTrack=next;this.stream.addTrack(next);this.watchAudio(next);
     this.hooks.local?.(this.stream);await this.replaceSenders("audio",next);old?.stop();
-    if(this.active?.id!==id){next.stop();return;}this.announceCamera();
+    if(this.active!==active){next.stop();return;}this.announceCamera();
    }
    for(const s of this.peers.values())if(this.peerStatus(s)!=="connected"){s.restarts=0;this.scheduleRecovery(s);}
   }catch(e){this.hooks.error?.(new Error("Audio interrupted. Tap Enable audio to reconnect."));}finally{this.resumeBusy=false;}
@@ -388,7 +462,7 @@ class CallController {
  setSpeaker(on){this.speaker=on;try{global.RelayNative?.setSpeaker?.(on);}catch{}return on;}
  async decline(id){await this.api.rpc("leave_call",{p_call:id,p_state:"declined"});}
  async leave(notify=true){
-  const old=this.active;this.active=null;this.heartbeatJob=null;clearInterval(this.timer);this.timer=null;
+  const old=this.active;this.active=null;this.heartbeatJob=null;this.signalWake?.stop();this.signalWake=null;clearTimeout(this.iceRefresh);this.turnAvailable=false;this.tickPending=false;clearInterval(this.timer);this.timer=null;
   for(const id of this.peers.keys())this.removePeer(id);this.peers.clear();this.ownerMutes.clear();
   this.stopFilter();this.shareTrack?.stop();this.shareTrack=null;const raw=this.cameraTrack;this.cameraTrack=null;raw?.stop();for(const t of this.stream?.getTracks()||[])t.stop();this.stream=null;this.videoTrack=null;this.audioTrack=null;this.startedAt=0;
   try{if(navigator.audioSession)navigator.audioSession.type="auto";}catch{}
