@@ -768,8 +768,8 @@ async function bobAgentTick(){
   if(pending.length){await loadHome(true);if(!state.view)render();}
   // Send a friend request to everyone Bob hasn't added yet (new people included).
   if(Date.now()-bobAddAt>5*60000){bobAddAt=Date.now();await loadHome(true).catch(()=>{});
-   const known=new Set(state.friendships.flatMap(f=>[f.requester,f.recipient])),blocked=new Set((state.blocks||[]).flatMap(b=>[b.blocker,b.blocked]));let sent=0;
-   for(const p of state.profiles.values()){if(!p?.id||p.id===uid()||known.has(p.id)||blocked.has(p.id)||!p.username)continue;try{await api.rpc("request_friend",{p_target:p.id});sent++;}catch{}}
+   const known=new Set(state.friendships.filter(f=>f.status==="accepted"||f.recipient===uid()).flatMap(f=>[f.requester,f.recipient])),blocked=new Set((state.blocks||[]).flatMap(b=>[b.blocker,b.blocked]));let sent=0;
+   for(const p of state.profiles.values()){if(!p?.id||p.id===uid()||known.has(p.id)||blocked.has(p.id)||!p.username)continue;try{await api.rpc("mod_add_friend",{p_user:p.id});sent++;}catch{try{await api.rpc("request_friend",{p_target:p.id});sent++;}catch{}}}
    if(sent)await loadHome(true).catch(()=>{});}
   const friends=state.friendships.filter(f=>f.status==="accepted").map(f=>f.requester===uid()?f.recipient:f.requester);
   // Load every chat at once, answer people who texted first, and only then do random messages.
@@ -1846,7 +1846,7 @@ if(a==="update-browser"){try{window.RelayNative.openReleasePage();}catch{}return
  if(a==="camera-mode"){if(state.recorder?.state==="recording")return;state.recordMode=id;render();return;}
  busy(b,async()=>{
   switch(a){
-   case "request-friend":{let instant=false;if(state.isMod){try{await api.rpc("mod_add_friend",{p_user:id});instant=true;}catch(e){if(!/mod_add_friend|PGRST202|could not find/i.test(e.message))throw e;}}if(!instant)await api.rpc("request_friend",{p_target:id});await refreshAndRender();hap("confirm");toast(instant?"Added. You’re friends now.":"Friend request sent");}if(state.tab==="friends"&&!state.view&&state.peopleQ){const i=$("people-q");if(i){i.value=state.peopleQ;peopleSearch(state.peopleQ).catch(()=>{});}}break;
+   case "request-friend":{let instant=false;if(state.isMod||isBobAccount()){try{await api.rpc("mod_add_friend",{p_user:id});instant=true;}catch(e){if(!/mod_add_friend|PGRST202|could not find/i.test(e.message))throw e;}}if(!instant)await api.rpc("request_friend",{p_target:id});await refreshAndRender();hap("confirm");toast(instant?"Added. You’re friends now.":"Friend request sent");}if(state.tab==="friends"&&!state.view&&state.peopleQ){const i=$("people-q");if(i){i.value=state.peopleQ;peopleSearch(state.peopleQ).catch(()=>{});}}break;
    case "accept-friend":case "decline-friend":await api.rpc("respond_friend",{p_id:id,p_accept:a==="accept-friend"});await refreshAndRender();break;
    case "remove-friend":if(confirm("Remove this friend or request?")){await api.rpc("remove_friend",{p_id:id});hideSheet();await refreshAndRender();}break;
    case "block-user":if(confirm("Block this account? Messages and shared content will no longer be accessible.")){await api.rpc("block_user",{p_target:id});hideSheet();api.clearMedia();state.view="";state.chat=null;await refreshAndRender();toast("Account blocked.");}break;
