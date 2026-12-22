@@ -65,3 +65,14 @@ test("dual moderator theme is only for two accepted moderators in a direct conve
  assert.equal(vm.runInContext('modPair({id:"c",kind:"group"},"a","b")',ctx),false);
  assert.equal(vm.runInContext('modPair({id:"c",kind:"direct"},"a","other")',ctx),false);
 });
+test("owner restriction disables the microphone and releasing it never unmutes",()=>{
+ const ctx=vm.createContext({Set,Error});
+ vm.runInContext(calls.slice(calls.indexOf(" applyOwnerMutes(rows)"),calls.indexOf(" peerStatus(s)")).replace(/^ /gm,"").replace(/^applyOwnerMutes/m,"function applyOwnerMutes").replace(/^async setOwnerMute/m,"async function setOwnerMute").replace(/^toggleMute/m,"function toggleMute"),ctx);
+ const track={enabled:true};
+ const c={uid:"me",muted:false,audioTrack:track,ownerMutes:new Set(),peers:new Map(),hooks:{},announceCamera(){}};
+ ctx.c=c;
+ vm.runInContext('applyOwnerMutes.call(c,[{user_id:"me"}])',ctx);assert.equal(track.enabled,false);assert.equal(c.muted,true);
+ vm.runInContext('toggleMute.call(c)',ctx);assert.equal(track.enabled,false);
+ vm.runInContext('applyOwnerMutes.call(c,[])',ctx);assert.equal(track.enabled,false);assert.equal(c.muted,true);
+ vm.runInContext('toggleMute.call(c)',ctx);assert.equal(track.enabled,true);
+});

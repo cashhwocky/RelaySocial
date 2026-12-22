@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import json, os
 from urllib.parse import urlparse, parse_qs
 from playwright.sync_api import sync_playwright, expect
-import io, subprocess, shutil
+import io, subprocess, shutil, base64
 from PIL import Image, ImageDraw, ImageFilter
 def scene_png():
     w,h=720,1280;im=Image.new('RGB',(w,h));d=ImageDraw.Draw(im)
@@ -18,7 +18,7 @@ def scene_png():
     b=io.BytesIO();im.filter(ImageFilter.GaussianBlur(1)).save(b,'PNG');return b.getvalue()
 SCENE=scene_png()
 # Fictional, code-rendered sample video for the actual Clips UI, never from a user.
-SAMPLE_CLIP=subprocess.run(['ffmpeg','-loglevel','error','-loop','1','-i','pipe:0','-vf','scale=360:640','-t','2','-c:v','libvpx','-pix_fmt','yuv420p','-an','-f','webm','pipe:1'],input=SCENE,stdout=subprocess.PIPE,check=True).stdout if shutil.which('ffmpeg') else b
+SAMPLE_CLIP=subprocess.run(['ffmpeg','-loglevel','error','-loop','1','-i','pipe:0','-vf','scale=360:640','-t','2','-c:v','libvpx','-pix_fmt','yuv420p','-an','-f','webm','pipe:1'],input=SCENE,stdout=subprocess.PIPE,check=True).stdout if shutil.which('ffmpeg') else bytes()
 FAKE_CAMERA='''(()=>{const c=document.createElement("canvas");c.width=1280;c.height=960;const x=c.getContext("2d");x.scale(1280/720,960/1280);let t=0;
 function draw(){const g=x.createLinearGradient(0,0,0,1280);g.addColorStop(0,"#ffcf7a");g.addColorStop(.45,"#ff7a4a");g.addColorStop(.75,"#7a2d5a");g.addColorStop(1,"#1a0a1c");x.fillStyle=g;x.fillRect(0,0,720,1280);
 x.fillStyle="#ffecbe";x.beginPath();x.arc(510+Math.sin(t/40)*4,340,80,0,7);x.fill();x.fillStyle="#3a1230";x.beginPath();x.moveTo(0,1280);x.lineTo(0,820);x.lineTo(160,700);x.lineTo(300,800);x.lineTo(470,640);x.lineTo(620,760);x.lineTo(720,720);x.lineTo(720,1280);x.fill();
@@ -223,6 +223,9 @@ with sync_playwright() as p:
     page.wait_for_selector('.clips-screen')
     page.wait_for_selector('.clip-card')
     if SAMPLE_CLIP: wait_js(page,"document.querySelector('.clip-card video').readyState>=2")
+    else:
+        # If the runner lacks ffmpeg, use the code-rendered scene as the video element's poster.
+        page.locator('.clip-card video').first.evaluate("(v,p)=>{v.poster=p;v.closest('.clip-card').querySelector('.clip-loading').hidden=true}",'data:image/png;base64,'+base64.b64encode(SCENE).decode())
     page.locator('.clip-like').first.click()
     expect(page.locator('.clip-like').first).to_have_attribute('aria-pressed','true')
     page.wait_for_timeout(750)

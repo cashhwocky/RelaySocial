@@ -69,7 +69,7 @@ class CallFilterPipeline {
 
 class CallController {
  constructor(api,config,hooks={}){
-  this.api=api;this.cfg=config;this.hooks=hooks;this.active=null;this.peers=new Map();this.stream=null;this.videoTrack=null;this.cameraTrack=null;this.filterPipe=null;this.pendingFilterPipe=null;this.filter="none";this.audioTrack=null;this.timer=null;this.ticking=false;this.lastSignal=0;this.lastBeat=0;this.muted=false;this.speaker=true;this.facing="user";this.startedAt=0;this.joining=false;this.videoBusy=false;this.shareTrack=null;this.resumeBusy=false;
+  this.api=api;this.cfg=config;this.hooks=hooks;this.active=null;this.peers=new Map();this.stream=null;this.videoTrack=null;this.cameraTrack=null;this.filterPipe=null;this.pendingFilterPipe=null;this.filter="none";this.audioTrack=null;this.timer=null;this.ticking=false;this.lastSignal=0;this.lastBeat=0;this.muted=false;this.speaker=true;this.facing="user";this.startedAt=0;this.joining=false;this.videoBusy=false;this.shareTrack=null;this.resumeBusy=false;this.ownerMutes=new Set();
  }
  get uid(){return this.api.session?.user?.id;}
  async start(conversation,mode){
@@ -89,7 +89,7 @@ class CallController {
    if(!stream.getAudioTracks().length)throw Error("Microphone unavailable");
   }catch(e){stream?.getTracks().forEach(t=>t.stop());try{await this.api.rpc("leave_call",{p_call:id,p_state:"declined"});}catch{}throw new Error("Allow the microphone to join a call.");}
   finally{this.joining=false;}
-  this.active={id,conversation,mode};try{if(navigator.audioSession)navigator.audioSession.type="play-and-record";}catch{}this.stream=stream;this.audioTrack=stream.getAudioTracks()[0];this.audioTrack.enabled=true;this.videoTrack=stream.getVideoTracks()[0]||null;this.cameraTrack=this.videoTrack;this.filter="none";this.muted=false;this.speaker=mode==="video";this.lastSignal=0;this.lastBeat=0;this.startedAt=Date.now();
+  this.active={id,conversation,mode};try{if(navigator.audioSession)navigator.audioSession.type="play-and-record";}catch{}this.stream=stream;this.audioTrack=stream.getAudioTracks()[0];this.audioTrack.enabled=true;this.videoTrack=stream.getVideoTracks()[0]||null;this.cameraTrack=this.videoTrack;this.filter="none";this.muted=false;this.ownerMutes.clear();this.speaker=mode==="video";this.lastSignal=0;this.lastBeat=0;this.startedAt=Date.now();
   if(this.cameraTrack)this.watchCamera(this.cameraTrack);
   this.audioTrack.onended=()=>{if(this.active)this.hooks.error?.(new Error("Microphone disconnected. Rejoin to restore audio."));};
   try{
@@ -155,7 +155,7 @@ class CallController {
  async ingest(row){
   if(!this.active||row.receiver!==this.uid||row.sender===this.uid)return;
   const s=this.peer(row.sender),pc=s.pc,p=row.payload||{};
-  if(typeof p.cam==="boolean"){s.stream.camOff=!p.cam;s.stream.sharing=p.sharing===true;this.hooks.remote?.(row.sender,s.stream,this.peerStatus(s));return;}
+  if(typeof p.cam==="boolean"){s.stream.camOff=!p.cam;s.stream.sharing=p.sharing===true;if(typeof p.micMuted==="boolean")s.stream.micMuted=p.micMuted;this.hooks.remote?.(row.sender,s.stream,this.peerStatus(s));return;}
   return this.enqueuePeer(s,async()=>{
    if(p.requestOffer===true){if(s.offerer&&(!s.offerId||Date.now()-s.offerAt>2500))await this.makeOffer(s,!!s.offerId);return;}
    const d=p.description,id=typeof p.negotiation==="string"?p.negotiation:null;
@@ -206,13 +206,15 @@ class CallController {
   this.ticking=true;const current=this.active.id;
   try{
    if(Date.now()-this.lastBeat>6000){try{await this.beat();}catch(e){const reachable=await this.api.get("calls",{id:"eq."+current,select:"id"});if(!reachable?.length){await this.leave(false);return;}throw e;}}
-   const [call,members,signals]=await Promise.all([
+   const [call,members,signals,ownerMutes]=await Promise.all([
     this.api.get("calls",{id:"eq."+current,select:"id"}),
     this.api.get("call_members",{call_id:"eq."+current,state:"eq.joined",select:"user_id,heartbeat"}),
-    this.api.get("call_signals",{call_id:"eq."+current,receiver:"eq."+this.uid,id:"gt."+this.lastSignal,order:"id.asc",limit:"100",select:"id,sender,receiver,payload"})
+    this.api.get("call_signals",{call_id:"eq."+current,receiver:"eq."+this.uid,id:"gt."+this.lastSignal,order:"id.asc",limit:"100",select:"id,sender,receiver,payload"}),
+    this.api.get("call_owner_mutes",{call_id:"eq."+current,select:"user_id"}).catch(()=>null)
    ]);
    if(!this.active||this.active.id!==current)return;
    if(!call?.length){await this.leave(false);return;}
+   if(Array.isArray(ownerMutes))this.applyOwnerMutes(ownerMutes);
    // iOS may throttle JS heartbeats while the actual RTP connection is still alive.
    // Do not destroy a working peer merely because its heartbeat is stale.
    const remote=new Set((members||[]).filter(m=>m.user_id!==this.uid&&this.keepMember(m)).map(m=>m.user_id));
@@ -223,7 +225,12 @@ class CallController {
    this.hooks.participants?.(remote.size+1);
   }catch(e){this.hooks.error?.(e);}finally{this.ticking=false;}
  }
- toggleMute(){if(!this.audioTrack)return false;this.muted=!this.muted;this.audioTrack.enabled=!this.muted;return this.muted;}
+ applyOwnerMutes(rows){const before=this.ownerMutes;const next=new Set(rows.map(m=>m.user_id));if(before.size===next.size&&[...before].every(id=>next.has(id)))return;this.ownerMutes=next;if(next.has(this.uid)&&!this.muted){this.muted=true;if(this.audioTrack)this.audioTrack.enabled=false;this.announceCamera();this.hooks.error?.(new Error("Your microphone was muted by the call moderator."));}
+  // Clearing a restriction never turns the microphone back on.
+  this.hooks.local?.(this.stream);for(const s of this.peers.values())this.hooks.remote?.(s.other,s.stream,this.peerStatus(s));
+ }
+ async setOwnerMute(target,on){if(!this.active||target===this.uid||!this.peers.has(target))throw Error("This participant is unavailable.");const call=this.active.id;if(on)await this.api.insert("call_owner_mutes",{call_id:call,user_id:target},{returning:false});else await this.api.delete("call_owner_mutes",{call_id:"eq."+call,user_id:"eq."+target});if(this.active?.id===call){const next=new Set(this.ownerMutes);if(on)next.add(target);else next.delete(target);this.applyOwnerMutes([...next].map(user_id=>({user_id})));}}
+ toggleMute(){if(!this.audioTrack)return false;if(this.ownerMutes.has(this.uid)){this.hooks.error?.(new Error("The call moderator has muted your microphone."));return true;}this.muted=!this.muted;this.audioTrack.enabled=!this.muted;this.announceCamera();return this.muted;}
  peerStatus(s){
   const pc=s.pc,ice=pc.iceConnectionState;
   if(pc.connectionState==="failed"||ice==="failed")return "failed";
@@ -293,7 +300,7 @@ class CallController {
   this.hooks.local?.(this.stream);
   this.announceCamera();
  }
- announceCamera(only){const on=!!this.videoTrack;for(const s of this.peers.values())if(!only||s===only)void this.signal(s.other,{cam:on,sharing:!!this.shareTrack}).catch(()=>{});}
+ announceCamera(only){const on=!!this.videoTrack;for(const s of this.peers.values())if(!only||s===only)void this.signal(s.other,{cam:on,sharing:!!this.shareTrack,micMuted:this.muted}).catch(()=>{});}
  async applyFilter(kind){
   if(!CALL_FILTERS.includes(kind))throw Error("Unknown filter.");
   if(!this.cameraTrack||!this.active)throw Error("Turn your camera on first.");
@@ -351,7 +358,7 @@ class CallController {
  async decline(id){await this.api.rpc("leave_call",{p_call:id,p_state:"declined"});}
  async leave(notify=true){
   const old=this.active;this.active=null;clearInterval(this.timer);this.timer=null;
-  for(const s of this.peers.values()){clearTimeout(s.restartTimer);s.pc.close();}this.peers.clear();
+  for(const s of this.peers.values()){clearTimeout(s.restartTimer);s.pc.close();}this.peers.clear();this.ownerMutes.clear();
   this.stopFilter();this.shareTrack?.stop();this.shareTrack=null;const raw=this.cameraTrack;this.cameraTrack=null;raw?.stop();for(const t of this.stream?.getTracks()||[])t.stop();this.stream=null;this.videoTrack=null;this.audioTrack=null;this.startedAt=0;
   try{if(navigator.audioSession)navigator.audioSession.type="auto";}catch{}
   if(old)this.native(false);

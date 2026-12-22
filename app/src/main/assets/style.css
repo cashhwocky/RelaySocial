@@ -1292,3 +1292,51 @@ html[data-call=card] #relay-call-surface.call-full:not(.group-call) .call-status
 .profile-clip{min-width:0;min-height:118px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:#26232f;border:1px solid #ffffff18;border-radius:15px;color:var(--text);padding:9px;text-align:center}.profile-clip b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:13px}.profile-clip small{font-size:11px;color:var(--muted)}.profile-clip.add-clip{background:#18171b;border:1px dashed #ffffff40;color:var(--muted)}
 .activity-intro{padding:16px 4px 10px}.activity-intro h2{font-size:21px;margin:0 0 5px}.activity-intro p{color:var(--muted);font-size:14px;margin:0}.activity-row{display:flex;align-items:center;text-align:left;gap:12px;width:100%;min-height:64px;border-bottom:1px solid #ffffff0c;background:transparent;color:var(--text);padding:10px 4px}.activity-row b,.activity-row small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.activity-row small{font-size:13px;color:var(--muted);margin-top:4px}.activity-row .grow{min-width:0}
 .shared-clip-card{display:flex;align-items:center;gap:12px;padding:12px;border-radius:14px;background:#221e30;color:#eee;border:1px solid #ffffff20;text-align:left}.shared-clip-card b,.shared-clip-card small{display:block}.shared-clip-card small{font-size:12px;color:#c1b5d1}.shared-clip-card>span{min-width:100px}
+
+/* Relay's understated default: conversation-first, neutral and legible.
+   Custom backgrounds, the avatar system and the moderator lounge remain intact. */
+html[data-style=default],html[data-style=default] body{background:var(--bg)!important}
+html[data-style=default] .screen:not(.chat-screen):not(.camera-screen):not(.call-screen):before{background:var(--bg)}
+html[data-style=default] .topbar h1,html[data-style=default] .c2top h1{font-size:29px;font-weight:720;letter-spacing:-.9px}
+html[data-style=default] .topbar.v12,html[data-style=default] .c2top{padding-top:calc(15px + var(--sat));padding-bottom:10px}
+html[data-style=default] .topbar.v12 .ring{background:#343438;padding:2px}
+html[data-style=default] .gbtn{background:#1b1c20!important;border:1px solid #ffffff0e}
+html[data-style=default] .fakesearch,html[data-style=default] .searchrow .fakesearch,html[data-style=default] .field{border:1px solid #ffffff13;background:#18191c;border-radius:15px}
+html[data-style=default] .c2row .crow-main{padding:10px 3px;min-height:64px;gap:12px;border-bottom:1px solid #ffffff0b;border-radius:0}
+html[data-style=default] .c2row .avb .avatar,html[data-style=default] .c2row .avb .group-avatar{width:43px;height:43px;box-shadow:none}
+html[data-style=default] .c2row b{font-size:15.5px;font-weight:650;letter-spacing:0}
+html[data-style=default] .c2row.new b{font-weight:750}
+html[data-style=default] .c2meta small{color:#949398;font-size:12px}
+html[data-style=default] .v12chips .chip{border-radius:10px;background:#1b1c20;color:#bdbec2;font-weight:600;padding:7px 11px}
+html[data-style=default] .v12chips .chip.on{background:#e8e8ea;color:#151619}
+html[data-style=default] .open-pill{background:#22252a;border:1px solid #4b5059;color:#f2f3f6;border-radius:9px}
+html[data-style=default] .chat-screen:not(.mod-duo) .chat-head3{padding:calc(7px + var(--sat)) 10px 8px;background:#111214f2;border-bottom:1px solid #ffffff0e}
+html[data-style=default] .chat-screen:not(.mod-duo) .chat-head3 .chat-who b{font-size:16px;font-weight:700;letter-spacing:0}
+html[data-style=default] .chat-screen:not(.mod-duo) .chat-head3 .cw-av .avatar{width:37px;height:37px}
+html[data-style=default] .chat-screen:not(.mod-duo) .chat-head3 .gbtn{width:35px;height:35px;border-radius:12px}
+html[data-style=default] .chat-screen:not(.mod-duo) .tl-msg:before{background:#303136;width:1px}
+html[data-style=default] .chat-screen:not(.mod-duo) .tl-head b{font-weight:700}
+html[data-style=default] .chat-screen:not(.mod-duo) .tl-text{font-size:15px;line-height:1.5}
+html[data-style=default] .chat-screen:not(.mod-duo) .bubble{background:#232428;color:#f3f3f4;border:0;box-shadow:none}
+html[data-style=default] .chat-screen:not(.mod-duo) .bubble.mine{background:#e8e8eb;color:#16171a}
+html[data-style=default] .chat-screen:not(.mod-duo) .glassfield{min-height:46px;border-radius:15px;background:#202124;border:1px solid #ffffff12;padding-left:12px}
+html[data-style=default] .chat-screen:not(.mod-duo) .composer2 .capmini,html[data-style=default] .chat-screen:not(.mod-duo) .composer2 .sendbtn{border-radius:15px;width:44px;height:44px;box-shadow:none}
+html[data-style=default] .chat-screen:not(.mod-duo) .composer2 .capmini{background:#242529;color:#eee}
+html[data-style=default] .sheet{background:#1a1b1e;border:1px solid #ffffff17;border-radius:23px;box-shadow:0 15px 50px #0006}
+html[data-style=default] .sheet h2{font-size:21px;letter-spacing:-.4px}
+html[data-style=default] .sheet-handle{background:#595b60}
+html[data-style=default] .post-card,html[data-style=default] .section-card,html[data-style=default] .profile-clip{background:#1b1c20;border-color:#ffffff10;border-radius:14px}
+html[data-style=default] .activity-intro{padding-top:4px}
+html[data-style=default] .activity-intro h2{font-weight:650}
+html[data-style=default] .clips-screen{background:var(--bg)}
+html[data-style=default] .clip-card{border-radius:18px}
+html[data-style=default] .clip-round{background:#17181bbf;border-color:#ffffff20}
+html[data-style=default] .clip-like.liked{background:#481f35d9;border-color:#ff78937a}
+html[data-style=default][data-dock=split] #relay-dock.dock .pill{background:linear-gradient(180deg,#292a2ff5,#202126f9);border:1px solid #ffffff15;box-shadow:0 5px 20px #0006,inset 0 1px 0 #ffffff0a}
+html[data-style=default][data-dock=split] #relay-dock.dock .capbtn{border-radius:19px;transform:none;background:#f3f3f4;color:#151619;box-shadow:0 5px 20px #0005}
+html[data-style=default][data-dock=split] #relay-dock.dock .capbtn .icon{transform:none;stroke:#151619}
+html[data-style=default][data-dock=split] #relay-dock.dock .tab.on{background:#ffffff15}
+html[data-style=default] .you2:not(.is-mod) .splash-bg,html[data-style=default] .pf3:not(.is-mod) .pf-glow{display:none}
+.call-mute-indicator{position:absolute;right:9px;top:9px;z-index:5;width:28px;height:28px;border:1px solid #ffffff22;border-radius:50%;background:#231a1dec;color:#ff8b9e;display:grid;place-items:center;pointer-events:none}
+.call-mute-indicator .icon{width:15px;height:15px}.call-mute-indicator .call-icon-slash{width:18px;height:2px;color:#ff859b;box-shadow:none}
+.call-mute-indicator[hidden]{display:none!important}
