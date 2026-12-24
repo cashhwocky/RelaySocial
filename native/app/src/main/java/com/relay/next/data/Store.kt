@@ -62,6 +62,7 @@ class Store(private val context: Context) {
     val messages = mutableStateMapOf<String, List<Message>>()
     val typing = mutableStateMapOf<String, Set<String>>()
     val othersRead = mutableStateMapOf<String, Instant>()
+    val reactions = mutableStateMapOf<String, Map<String, String>>() // messageId -> (userId -> emoji)
     private val directories = HashMap<String, Pair<Long, TextKeys.Directory>>()
     private var myReads = HashMap<String, Instant>()
     private val opened = HashSet<String>()
@@ -179,6 +180,12 @@ class Store(private val context: Context) {
                 body ?: "Sent before you set up this phone", parseTime(m.str("created_at")),
                 m.str("media_path").ifBlank { null }, m.optBoolean("flick"), enc && body == null, openedByMe = m.str("id") in opened)
         }
+        val ids = list.takeLast(80).filter { !it.pending }.map { it.id }
+        if (ids.isNotEmpty()) try {
+            val rx = api.get("message_reactions", mapOf("select" to "message_id,user_id,emoji", "message_id" to "in.(" + ids.joinToString(",") + ")")).objects()
+            val grouped = rx.groupBy { it.str("message_id") }.mapValues { (_, l) -> l.associate { it.str("user_id") to it.str("emoji") } }
+            ids.forEach { id -> val g = grouped[id]; if (g == null) reactions.remove(id) else reactions[id] = g }
+        } catch (_: Exception) {}
         val pending = messages[cid].orEmpty().filter { p -> p.pending && list.none { it.id == p.id } }
         messages[cid] = list + pending
         typing[cid] = typingQ.await().objects().map { it.str("user_id") }.toSet()
@@ -276,6 +283,42 @@ class Store(private val context: Context) {
     suspend fun respond(req: FriendReq, accept: Boolean) {
         api.rpc("respond_friend", JSONObject().put("p_id", req.id).put("p_accept", accept))
         loadHome()
+    }
+
+    val unread: Int get() = chats.count { it.isNew }
+
+    suspend fun react(m: Message, emoji: String) {
+        val mine = reactions[m.id]?.get(uid)
+        val next = (reactions[m.id] ?: emptyMap()).toMutableMap()
+        if (mine == emoji) {
+            next.remove(uid); reactions[m.id] = next
+            api.delete("message_reactions", mapOf("message_id" to "eq.${m.id}", "user_id" to "eq.$uid"))
+        } else {
+            next[uid] = emoji; reactions[m.id] = next
+            api.upsert("message_reactions", JSONObject().put("message_id", m.id).put("user_id", uid).put("emoji", emoji), "message_id,user_id")
+        }
+    }
+
+    suspend fun updateProfile(display: String, bio: String, avatar: JSONObject?) {
+        val row = JSONObject().put("display_name", display.trim().take(40)).put("bio", bio.trim().take(150))
+        if (avatar != null) row.put("avatar", avatar)
+        api.patch("profiles", mapOf("id" to "eq.$uid"), row)
+        loadHome()
+    }
+
+    suspend fun createGroup(name: String, members: List<String>): String {
+        val arr = JSONArray(); members.forEach { arr.put(it) }
+        val id = api.rpc("create_chat", JSONObject().put("p_users", arr).put("p_name", name.trim().take(40))).trim().trim('"')
+        loadHome()
+        return id
+    }
+
+    suspend fun sendPhoto(cid: String, bytes: ByteArray, mime: String) {
+        val ext = if (mime == "image/png") "png" else "jpg"
+        val path = "chat/$cid/$uid/${UUID.randomUUID()}.$ext"
+        api.upload(path, bytes, mime)
+        api.insert("messages", JSONObject().put("conversation_id", cid).put("sender_id", uid).put("kind", "image").put("body", "").put("media_path", path).put("flick", false))
+        loadChat(cid)
     }
 
     suspend fun chatWith(friend: String): String {

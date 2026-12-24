@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
@@ -73,6 +74,8 @@ fun ChatsScreen(store: Store, nav: Nav) {
             RoundIcon(Icons.Rounded.Search, "Search") { query = if (query == null) "" else null }
             Spacer(Modifier.width(8.dp))
             RoundIcon(Icons.Rounded.PersonAdd, "Add friends", store.requests.size) { nav.addFriends = true }
+            Spacer(Modifier.width(8.dp))
+            RoundIcon(Icons.Rounded.Edit, "New chat") { nav.newChat = true }
         }
         query?.let { q ->
             SearchField(q, "Search chats") { query = it }

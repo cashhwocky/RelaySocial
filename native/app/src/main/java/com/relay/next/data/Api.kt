@@ -165,6 +165,12 @@ class Api(context: Context) {
         } catch (e: java.io.IOException) { throw ApiError("Couldn't load that. Check your connection.") } finally { c.disconnect() }
     }
 
+    suspend fun patch(table: String, params: Map<String, String>, row: JSONObject) { call("PATCH", "/rest/v1/$table?" + query(params), row.toString(), "return=minimal") }
+    suspend fun delete(table: String, params: Map<String, String>) { call("DELETE", "/rest/v1/$table?" + query(params), null, "return=minimal") }
+    suspend fun upsert(table: String, row: JSONObject, conflict: String) {
+        call("POST", "/rest/v1/$table?on_conflict=" + conflict, row.toString(), "resolution=merge-duplicates,return=minimal")
+    }
+
     suspend fun insert(table: String, row: JSONObject): JSONArray {
         val t = call("POST", "/rest/v1/$table", row.toString(), "return=representation")
         return if (t.isBlank()) JSONArray() else JSONArray(t)

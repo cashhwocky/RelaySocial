@@ -50,15 +50,20 @@ class Nav {
     var me by mutableStateOf(false)
     var addFriends by mutableStateOf(false)
     var friendCard by mutableStateOf<String?>(null)
+    var editProfile by mutableStateOf(false)
+    var settings by mutableStateOf(false)
+    var newChat by mutableStateOf(false)
     fun camera(forChat: String? = null) { cameraFor = forChat; chat = null; tab = Tab.Camera }
 }
 
 @Composable
-fun RelayApp(store: Store) {
+fun RelayApp(store: Store, openChat: MutableState<String?> = mutableStateOf(null)) {
     RelayTheme {
         if (!store.signedIn) { LoginScreen(store); return@RelayTheme }
         val nav = remember { Nav() }
         val haptic = LocalHapticFeedback.current
+        val pending = openChat.value
+        LaunchedEffect(pending) { if (pending != null) { nav.chat = pending; openChat.value = null } }
 
         LaunchedEffect(store.signedIn) {
             while (store.signedIn) { store.loadHome(); delay(if (nav.chat == null) 5000 else 15000) }
@@ -85,7 +90,7 @@ fun RelayApp(store: Store) {
                             }
                         }
                         if (nav.tab != Tab.Chats) BackHandler { nav.tab = Tab.Chats; nav.cameraFor = null }
-                        Pill(nav.tab, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 14.dp), overCamera = nav.tab == Tab.Camera) {
+                        Pill(nav.tab, store.unread, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 14.dp), overCamera = nav.tab == Tab.Camera) {
                             if (it != nav.tab) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             if (it != Tab.Camera) nav.cameraFor = null
                             nav.tab = it
@@ -99,7 +104,10 @@ fun RelayApp(store: Store) {
             AnimatedVisibility(nav.story != null, enter = fadeIn() + scaleIn(initialScale = 0.92f), exit = fadeOut()) {
                 nav.story?.let { a -> StoryViewer(store, a, onNext = { next -> nav.story = next }) { nav.story = null } }
             }
-            if (nav.me) MeSheet(store, nav) { nav.me = false }
+            AnimatedVisibility(nav.me, enter = slideInHorizontally { -it } + fadeIn(), exit = slideOutHorizontally { -it } + fadeOut()) { ProfileScreen(store, nav) { nav.me = false } }
+            AnimatedVisibility(nav.editProfile, enter = androidx.compose.animation.slideInVertically { it } + fadeIn(), exit = androidx.compose.animation.slideOutVertically { it } + fadeOut()) { ProfileEditor(store) { nav.editProfile = false } }
+            AnimatedVisibility(nav.settings, enter = slideInHorizontally { it } + fadeIn(), exit = slideOutHorizontally { it } + fadeOut()) { SettingsScreen(store) { nav.settings = false; if (!store.signedIn) nav.me = false } }
+            if (nav.newChat) NewChatSheet(store, nav) { nav.newChat = false }
             if (nav.addFriends) AddFriendsSheet(store, nav) { nav.addFriends = false }
             nav.friendCard?.let { id -> FriendCardSheet(store, nav, id) { nav.friendCard = null } }
         }
@@ -108,10 +116,10 @@ fun RelayApp(store: Store) {
 
 /** D layout: Chats · Camera · Stories in a floating pill with a sliding highlight. */
 @Composable
-fun Pill(tab: Tab, modifier: Modifier = Modifier, overCamera: Boolean = false, onSelect: (Tab) -> Unit) {
-    val widths = mapOf(Tab.Chats to 86.dp, Tab.Camera to 60.dp, Tab.Stories to 92.dp)
+fun Pill(tab: Tab, unread: Int, modifier: Modifier = Modifier, overCamera: Boolean = false, onSelect: (Tab) -> Unit) {
+    val widths = mapOf(Tab.Chats to 104.dp, Tab.Camera to 60.dp, Tab.Stories to 92.dp)
     val spec = spring<androidx.compose.ui.unit.Dp>(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)
-    val offset by animateDpAsState(when (tab) { Tab.Chats -> 0.dp; Tab.Camera -> 88.dp; Tab.Stories -> 150.dp }, spec, label = "pill")
+    val offset by animateDpAsState(when (tab) { Tab.Chats -> 0.dp; Tab.Camera -> 106.dp; Tab.Stories -> 168.dp }, spec, label = "pill")
     val width by animateDpAsState(widths.getValue(tab), spec, label = "pillw")
     Box(
         modifier.shadow(20.dp, RoundedCornerShape(30.dp)).clip(RoundedCornerShape(30.dp))
@@ -128,7 +136,12 @@ fun Pill(tab: Tab, modifier: Modifier = Modifier, overCamera: Boolean = false, o
                 ) {
                     val c = if (on) RC.OnAccent else Color(0xFFAEAEB2)
                     if (t == Tab.Camera) Icon(Icons.Rounded.CameraAlt, "Camera", tint = c, modifier = Modifier.size(21.dp))
-                    else Text(t.name, color = c, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    else Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(t.name, color = c, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        if (t == Tab.Chats && unread > 0) Box(Modifier.padding(start = 5.dp).size(17.dp).clip(androidx.compose.foundation.shape.CircleShape).background(RC.Flick), contentAlignment = Alignment.Center) {
+                            Text("$unread", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
         }

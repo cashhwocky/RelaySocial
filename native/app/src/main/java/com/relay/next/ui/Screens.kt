@@ -187,3 +187,45 @@ fun FriendCardSheet(store: Store, nav: Nav, id: String, onDismiss: () -> Unit) {
         }
     }
 }
+
+/** New chat or group: pick friends; 2+ people makes a group with a name. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NewChatSheet(store: Store, nav: Nav, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val picked = remember { mutableStateListOf<String>() }
+    var name by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = RC.Bg) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
+            Text(if (picked.size > 1) "New group" else "New chat", color = RC.Text, fontSize = 22.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 20.dp))
+            if (picked.size > 1) Field(name, "Group name (like the boys 🐐)", Modifier.padding(16.dp, 10.dp)) { name = it.take(40) }
+            if (store.friends.isEmpty()) Text("Add friends first.", color = RC.Muted, modifier = Modifier.padding(20.dp))
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                items(store.friends.size) { i ->
+                    val id = store.friends[i]; val p = store.profile(id); val on = id in picked
+                    Row(Modifier.fillMaxWidth().clickable { if (on) picked.remove(id) else picked.add(id) }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(p, 44.dp)
+                        Text(p?.name ?: "", color = RC.Text, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 12.dp))
+                        Box(Modifier.size(24.dp).clip(CircleShape).background(if (on) RC.Accent else RC.Surface))
+                    }
+                }
+            }
+            error?.let { Text(it, color = RC.Flick, modifier = Modifier.padding(horizontal = 20.dp)) }
+            Button({
+                busy = true; error = null
+                scope.launch {
+                    try {
+                        val cid = if (picked.size == 1) store.chatWith(picked.first()) else store.createGroup(name.ifBlank { "Group" }, picked.toList())
+                        onDismiss(); nav.chat = cid
+                    } catch (e: Exception) { error = e.message }
+                    busy = false
+                }
+            }, enabled = picked.isNotEmpty() && !busy, modifier = Modifier.fillMaxWidth().padding(16.dp).height(52.dp), shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = RC.Accent, contentColor = RC.OnAccent)) {
+                Text(if (picked.size > 1) "Create group (${picked.size})" else "Chat", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}

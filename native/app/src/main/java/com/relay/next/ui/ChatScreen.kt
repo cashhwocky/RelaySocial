@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
@@ -38,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -64,6 +66,16 @@ fun ChatScreen(store: Store, nav: Nav, cid: String) {
     var error by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val typers = store.typing[cid].orEmpty()
+    var selected by remember { mutableStateOf<Message?>(null) }
+    var replyTo by remember { mutableStateOf<Message?>(null) }
+    val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { shrinkPhoto(ctx, uri) }
+                store.sendPhoto(cid, bytes, "image/jpeg")
+            } catch (e: Exception) { error = e.message }
+        }
+    }
 
     LaunchedEffect(cid) {
         while (true) {
@@ -115,7 +127,7 @@ fun ChatScreen(store: Store, nav: Nav, cid: String) {
                 val newDay = prev == null || day(prev) != day(m)
                 if (newDay) DayLabel(m)
                 val showName = newDay || prev?.senderId != m.senderId || java.time.Duration.between(prev.createdAt, m.createdAt).toMinutes() > 20
-                SnapMessage(store, nav, m, showName, theirColor)
+                SnapMessage(store, nav, m, showName, theirColor) { selected = m }
                 if (m.id == lastMine) {
                     val seen = readAt != null && readAt >= m.createdAt
                     Text(if (seen) "Opened" else "Delivered", color = RC.Faint, fontSize = 11.sp, modifier = Modifier.padding(start = 16.dp, top = 2.dp))
@@ -124,9 +136,23 @@ fun ChatScreen(store: Store, nav: Nav, cid: String) {
             if (typers.isNotEmpty()) item { TypingPeek(store, typers.first()) }
         }
         error?.let { Text(it, color = RC.Flick, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp)) }
+        replyTo?.let { r ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(12.dp)).background(RC.Surface).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(3.dp).height(30.dp).background(RC.Accent))
+                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                    Text("Replying to " + (if (r.senderId == store.uid) "yourself" else store.profile(r.senderId)?.name ?: ""), color = RC.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(quoteText(r), color = RC.Muted, fontSize = 13.sp, maxLines = 1)
+                }
+                Text("✕", color = RC.Muted, modifier = Modifier.clickable { replyTo = null }.padding(8.dp))
+            }
+        }
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(44.dp).clip(CircleShape).background(RC.Surface).clickable { nav.camera(cid) }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.CameraAlt, "Send a Flick", tint = RC.Text, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(6.dp))
+            Box(Modifier.size(44.dp).clip(CircleShape).background(RC.Surface).clickable { pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Image, "Send a photo", tint = RC.Text, modifier = Modifier.size(20.dp))
             }
             Spacer(Modifier.width(8.dp))
             Box(Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).background(RC.Surface).padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -134,18 +160,74 @@ fun ChatScreen(store: Store, nav: Nav, cid: String) {
                 BasicTextField(draft, { draft = it.take(4000) }, Modifier.fillMaxWidth(),
                     textStyle = TextStyle(color = RC.Text, fontSize = 15.sp), cursorBrush = SolidColor(RC.Accent), maxLines = 5,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { doSend(store, cid, draft, scope, { draft = "" }) { error = it } }))
+                    keyboardActions = KeyboardActions(onSend = { doSend(store, cid, withReply(store, replyTo, draft), scope, { draft = ""; replyTo = null }) { error = it } }))
             }
             AnimatedVisibility(draft.isNotBlank(), enter = fadeIn() + androidx.compose.animation.scaleIn(), exit = fadeOut() + androidx.compose.animation.scaleOut()) {
                 Row {
                     Spacer(Modifier.width(8.dp))
-                    Box(Modifier.size(44.dp).clip(CircleShape).background(RC.Accent).clickable { doSend(store, cid, draft, scope, { draft = "" }) { error = it } }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(RC.Accent).clickable { doSend(store, cid, withReply(store, replyTo, draft), scope, { draft = ""; replyTo = null }) { error = it } }, contentAlignment = Alignment.Center) {
                         Icon(Icons.AutoMirrored.Rounded.Send, "Send", tint = RC.OnAccent, modifier = Modifier.size(19.dp))
                     }
                 }
             }
         }
     }
+    selected?.let { m -> ReactionMenu(store, m, onReply = { replyTo = m }) { selected = null } }
+}
+
+@Composable
+private fun ReactionMenu(store: Store, m: Message, onReply: () -> Unit, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    Box(Modifier.fillMaxSize().background(Color(0xAA000000)).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
+        Column(Modifier.padding(24.dp).fillMaxWidth()) {
+            Text(quoteText(m), color = RC.Text, fontSize = 15.sp, maxLines = 4, modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(RC.Surface).padding(14.dp))
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth().clip(CircleShape).background(RC.Surface).padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                for (e in listOf("❤️", "😂", "👍", "😮", "😢", "🔥")) {
+                    val mine = store.reactions[m.id]?.get(store.uid) == e
+                    Text(e, fontSize = 28.sp, modifier = Modifier.clip(CircleShape).background(if (mine) RC.Pressed else Color.Transparent).clickable {
+                        scope.launch { try { store.react(m, e) } catch (_: Exception) {} }; onClose()
+                    }.padding(6.dp))
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(RC.Surface)) {
+                MenuRow("↩  Reply") { onReply(); onClose() }
+                if (m.kind == "text" && !m.locked) MenuRow("📋  Copy") {
+                    (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("message", m.body))
+                    Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show(); onClose()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MenuRow(label: String, onClick: () -> Unit) {
+    Text(label, color = RC.Text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp, 14.dp))
+}
+
+private fun quoteText(m: Message): String = when {
+    m.flick -> "📸 Flick"; m.kind == "image" -> "🖼 Photo"; m.kind == "video" -> "🎬 Video"; m.kind == "audio" -> "🎤 Voice note"
+    else -> splitReply(m.body).second
+}
+
+/** Replies are sent as a quote line so every Relay app can read them: "↩ Name: snippet" then the text. */
+private fun withReply(store: Store, r: Message?, text: String): String {
+    if (r == null || text.isBlank()) return text
+    val who = if (r.senderId == store.uid) "Me" else store.profile(r.senderId)?.name ?: "Them"
+    return "↩ " + who + ": " + quoteText(r).replace("\n", " ").take(60) + "\n" + text
+}
+
+fun splitReply(body: String): Pair<String?, String> =
+    if (body.startsWith("↩ ") && body.contains('\n')) body.substringBefore('\n').removePrefix("↩ ") to body.substringAfter('\n') else null to body
+
+private fun shrinkPhoto(ctx: Context, uri: android.net.Uri): ByteArray {
+    val src = ctx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } ?: throw IllegalStateException("Couldn't open that photo.")
+    val scale = minOf(1f, 1600f / maxOf(src.width, src.height))
+    val bmp = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(src, (src.width * scale).toInt(), (src.height * scale).toInt(), true) else src
+    return java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
 }
 
 private fun day(m: Message) = m.createdAt.atZone(ZoneId.systemDefault()).toLocalDate()
@@ -168,7 +250,7 @@ private fun doSend(store: Store, cid: String, text: String, scope: kotlinx.corou
 /** Snapchat-style message: name label, then text beside a thin colored line. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SnapMessage(store: Store, nav: Nav, m: Message, showName: Boolean, theirColor: Color) {
+private fun SnapMessage(store: Store, nav: Nav, m: Message, showName: Boolean, theirColor: Color, onHold: () -> Unit) {
     val mine = m.senderId == store.uid
     val color = if (mine) RC.Accent else theirColor
     val ctx = LocalContext.current
@@ -182,16 +264,42 @@ private fun SnapMessage(store: Store, nav: Nav, m: Message, showName: Boolean, t
             when {
                 m.flick -> FlickChip(m, mine) { if (!mine && !m.openedByMe) nav.flick = m }
                 m.kind == "text" && m.body.startsWith("⟦") -> Text("🎮 A game or extra from the old app", color = RC.Muted, fontStyle = FontStyle.Italic, fontSize = 15.sp, modifier = Modifier.padding(vertical = 2.dp))
-                m.kind == "text" -> Text(m.body, color = if (m.locked) RC.Faint else RC.Text.copy(alpha = if (m.pending) 0.55f else 1f), fontSize = 15.5.sp,
-                    fontStyle = if (m.locked) FontStyle.Italic else FontStyle.Normal, lineHeight = 21.sp,
-                    modifier = Modifier.padding(vertical = 2.dp).combinedClickable(onClick = {}, onLongClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("message", m.body))
-                        Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show()
-                    }))
+                m.kind == "text" -> Column(Modifier.combinedClickable(onClick = {}, onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onHold() })) {
+                    val (quote, text) = splitReply(m.body)
+                    if (quote != null) Text(quote, color = RC.Muted, fontSize = 12.5.sp, maxLines = 1,
+                        modifier = Modifier.padding(top = 2.dp).clip(RoundedCornerShape(8.dp)).background(RC.Surface).padding(horizontal = 8.dp, vertical = 5.dp))
+                    Text(text, color = if (m.locked) RC.Faint else RC.Text.copy(alpha = if (m.pending) 0.55f else 1f), fontSize = 15.5.sp,
+                        fontStyle = if (m.locked) FontStyle.Italic else FontStyle.Normal, lineHeight = 21.sp, modifier = Modifier.padding(vertical = 2.dp))
+                }
+                m.kind == "image" -> PhotoThumb(store, m, Modifier.combinedClickable(onClick = { nav.flick = m.copy(flick = false) }, onLongClick = { onHold() }))
                 else -> MediaChip(store, nav, m)
             }
         }
+        val rx = store.reactions[m.id]
+        if (!rx.isNullOrEmpty()) {
+            val counts = rx.values.groupingBy { it }.eachCount()
+            Row(Modifier.padding(start = 12.dp, top = 3.dp).clip(CircleShape).background(RC.Surface).clickable(onClick = onHold).padding(horizontal = 9.dp, vertical = 4.dp)) {
+                counts.forEach { (e, n) -> Text(e + (if (n > 1) " $n" else "") + "  ", fontSize = 13.sp, color = RC.Text) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhotoThumb(store: Store, m: Message, modifier: Modifier) {
+    var img by remember(m.id) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    LaunchedEffect(m.mediaPath) {
+        val path = m.mediaPath ?: return@LaunchedEffect
+        img = try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val f = store.media(path)
+            val o = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
+            android.graphics.BitmapFactory.decodeFile(f.absolutePath, o)?.asImageBitmap()
+        } } catch (_: Exception) { null }
+    }
+    Box(modifier.padding(vertical = 3.dp).size(200.dp, 240.dp).clip(RoundedCornerShape(16.dp)).background(RC.Surface), contentAlignment = Alignment.Center) {
+        val b = img
+        if (b != null) androidx.compose.foundation.Image(b, "Photo", Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        else Text("🖼", fontSize = 28.sp)
     }
 }
 
