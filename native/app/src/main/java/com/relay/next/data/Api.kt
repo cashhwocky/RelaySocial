@@ -135,6 +135,36 @@ class Api(context: Context) {
 
     suspend fun rpc(fn: String, args: JSONObject = JSONObject()): String = call("POST", "/rest/v1/rpc/$fn", args.toString())
 
+    /** Upload raw bytes to relay-media. */
+    suspend fun upload(path: String, bytes: ByteArray, mime: String) = withContext(Dispatchers.IO) {
+        var s = session ?: throw ApiError("Sign in again.", 401)
+        if (s.expiresAt * 1000 < System.currentTimeMillis() + 30000) { refresh(s); s = session ?: throw ApiError("Sign in again.", 401) }
+        val c = URL(Config.URL + "/storage/v1/object/relay-media/" + path).openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 20000; c.readTimeout = 60000
+            c.setRequestProperty("apikey", Config.KEY); c.setRequestProperty("Authorization", "Bearer " + s.access)
+            c.setRequestProperty("Content-Type", mime); c.setRequestProperty("x-upsert", "false")
+            c.setFixedLengthStreamingMode(bytes.size)
+            c.outputStream.use { it.write(bytes) }
+            val code = c.responseCode
+            if (code >= 300) throw errorOf(code, c.errorStream?.bufferedReader()?.use { it.readText() } ?: "")
+        } catch (e: java.io.IOException) { throw ApiError("Upload failed. Check your connection.") } finally { c.disconnect() }
+    }
+
+    /** Download a private media file (Flicks, photos, stories). */
+    suspend fun download(path: String): ByteArray = withContext(Dispatchers.IO) {
+        var s = session ?: throw ApiError("Sign in again.", 401)
+        if (s.expiresAt * 1000 < System.currentTimeMillis() + 30000) { refresh(s); s = session ?: throw ApiError("Sign in again.", 401) }
+        val c = URL(Config.URL + "/storage/v1/object/authenticated/relay-media/" + path.split("/").joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 15000; c.readTimeout = 60000
+            c.setRequestProperty("apikey", Config.KEY); c.setRequestProperty("Authorization", "Bearer " + s.access)
+            val code = c.responseCode
+            if (code >= 300) throw ApiError("Couldn't load that ($code).", code)
+            c.inputStream.use { it.readBytes() }
+        } catch (e: java.io.IOException) { throw ApiError("Couldn't load that. Check your connection.") } finally { c.disconnect() }
+    }
+
     suspend fun insert(table: String, row: JSONObject): JSONArray {
         val t = call("POST", "/rest/v1/$table", row.toString(), "return=representation")
         return if (t.isBlank()) JSONArray() else JSONArray(t)
