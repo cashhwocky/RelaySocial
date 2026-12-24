@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -38,7 +39,7 @@ import com.relay.next.data.Message
 import com.relay.next.data.Store
 import kotlinx.coroutines.delay
 
-enum class Tab { Chats, Camera, Stories }
+enum class Tab { Map, Chats, Camera, Stories }
 
 /** App-wide navigation state, so any screen can open a chat, viewer or sheet. */
 class Nav {
@@ -84,13 +85,14 @@ fun RelayApp(store: Store, openChat: MutableState<String?> = mutableStateOf(null
                     Box(Modifier.fillMaxSize()) {
                         AnimatedContent(nav.tab, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "tab") { t ->
                             when (t) {
+                                Tab.Map -> MapScreen(store, nav)
                                 Tab.Chats -> ChatsScreen(store, nav)
                                 Tab.Camera -> CameraScreen(store, nav)
                                 Tab.Stories -> StoriesScreen(store, nav)
                             }
                         }
                         if (nav.tab != Tab.Chats) BackHandler { nav.tab = Tab.Chats; nav.cameraFor = null }
-                        Pill(nav.tab, store.unread, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 14.dp), overCamera = nav.tab == Tab.Camera) {
+                        Pill(nav.tab, store.unread, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 14.dp), overCamera = nav.tab == Tab.Camera || nav.tab == Tab.Map) {
                             if (it != nav.tab) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             if (it != Tab.Camera) nav.cameraFor = null
                             nav.tab = it
@@ -117,9 +119,9 @@ fun RelayApp(store: Store, openChat: MutableState<String?> = mutableStateOf(null
 /** D layout: Chats · Camera · Stories in a floating pill with a sliding highlight. */
 @Composable
 fun Pill(tab: Tab, unread: Int, modifier: Modifier = Modifier, overCamera: Boolean = false, onSelect: (Tab) -> Unit) {
-    val widths = mapOf(Tab.Chats to 104.dp, Tab.Camera to 60.dp, Tab.Stories to 92.dp)
+    val widths = mapOf(Tab.Map to 52.dp, Tab.Chats to 104.dp, Tab.Camera to 60.dp, Tab.Stories to 92.dp)
     val spec = spring<androidx.compose.ui.unit.Dp>(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)
-    val offset by animateDpAsState(when (tab) { Tab.Chats -> 0.dp; Tab.Camera -> 106.dp; Tab.Stories -> 168.dp }, spec, label = "pill")
+    val offset by animateDpAsState(when (tab) { Tab.Map -> 0.dp; Tab.Chats -> 54.dp; Tab.Camera -> 160.dp; Tab.Stories -> 222.dp }, spec, label = "pill")
     val width by animateDpAsState(widths.getValue(tab), spec, label = "pillw")
     Box(
         modifier.shadow(20.dp, RoundedCornerShape(30.dp)).clip(RoundedCornerShape(30.dp))
@@ -136,6 +138,7 @@ fun Pill(tab: Tab, unread: Int, modifier: Modifier = Modifier, overCamera: Boole
                 ) {
                     val c = if (on) RC.OnAccent else Color(0xFFAEAEB2)
                     if (t == Tab.Camera) Icon(Icons.Rounded.CameraAlt, "Camera", tint = c, modifier = Modifier.size(21.dp))
+                    else if (t == Tab.Map) Icon(Icons.Rounded.Place, "Map", tint = c, modifier = Modifier.size(21.dp))
                     else Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(t.name, color = c, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         if (t == Tab.Chats && unread > 0) Box(Modifier.padding(start = 5.dp).size(17.dp).clip(androidx.compose.foundation.shape.CircleShape).background(RC.Flick), contentAlignment = Alignment.Center) {

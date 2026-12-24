@@ -287,6 +287,25 @@ class Store(private val context: Context) {
 
     val unread: Int get() = chats.count { it.isNew }
 
+    data class Spot(val userId: String, val lat: Double, val lng: Double, val at: Instant, val sharing: Boolean)
+    var spots by mutableStateOf<List<Spot>>(emptyList())
+
+    suspend fun loadSpots() {
+        spots = api.get("user_locations", mapOf("select" to "*", "limit" to "300")).objects()
+            .map { Spot(it.str("user_id"), it.optDouble("lat"), it.optDouble("lng"), parseTime(it.str("updated_at")), it.optBoolean("sharing", true)) }
+    }
+
+    suspend fun shareSpot(lat: Double, lng: Double, sharing: Boolean) {
+        api.upsert("user_locations", JSONObject().put("user_id", uid).put("lat", lat).put("lng", lng).put("sharing", sharing).put("updated_at", Instant.now().toString()), "user_id")
+        loadSpots()
+    }
+
+    suspend fun setGhost(ghost: Boolean) {
+        if (ghost) api.patch("user_locations", mapOf("user_id" to "eq.$uid"), JSONObject().put("sharing", false))
+        else api.patch("user_locations", mapOf("user_id" to "eq.$uid"), JSONObject().put("sharing", true))
+        loadSpots()
+    }
+
     suspend fun react(m: Message, emoji: String) {
         val mine = reactions[m.id]?.get(uid)
         val next = (reactions[m.id] ?: emptyMap()).toMutableMap()
