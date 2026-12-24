@@ -31,6 +31,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -145,12 +149,18 @@ private fun ShotPreview(store: Store, nav: Nav, bmp: Bitmap, onDiscard: () -> Un
     var error by remember { mutableStateOf<String?>(null) }
     val selected = remember { mutableStateListOf<String>().apply { nav.cameraFor?.let { add(it) } } }
     var toStory by remember { mutableStateOf(false) }
+    var filter by remember { mutableIntStateOf(0) }
+    var caption by remember { mutableStateOf("") }
+    var editingText by remember { mutableStateOf(false) }
+    var captionY by remember { mutableFloatStateOf(0.62f) }
+    val ctx = LocalContext.current
+    fun render(): Bitmap = burn(bmp, FILTERS[filter].second, caption, captionY)
 
     fun send() {
         sending = true; error = null
         scope.launch {
             try {
-                val bytes = withContext(Dispatchers.Default) { ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 86, it) }.toByteArray() }
+                val bytes = withContext(Dispatchers.Default) { ByteArrayOutputStream().also { render().compress(Bitmap.CompressFormat.JPEG, 86, it) }.toByteArray() }
                 store.sendMedia(bytes, "image/jpeg", selected.toList(), toStory)
                 picking = false; onDiscard(); nav.cameraFor = null; nav.tab = Tab.Chats
             } catch (e: Exception) { error = e.message }
@@ -159,10 +169,48 @@ private fun ShotPreview(store: Store, nav: Nav, bmp: Bitmap, onDiscard: () -> Un
     }
 
     Box(Modifier.fillMaxSize()) {
-        Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        Row(Modifier.statusBarsPadding().padding(14.dp)) { CamTool(Icons.Rounded.Close, "Discard", onDiscard) }
+        val cm = FILTERS[filter].second
+        Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize().pointerInput(Unit) {
+            var acc = 0f
+            detectHorizontalDragGestures(onDragStart = { acc = 0f }, onDragEnd = {
+                if (kotlin.math.abs(acc) > 80f) filter = (filter + (if (acc < 0) 1 else -1) + FILTERS.size) % FILTERS.size
+            }) { _, d -> acc += d }
+        }, contentScale = ContentScale.Crop,
+            colorFilter = cm?.let { androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix(it)) })
+        if (caption.isNotBlank() || editingText) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val h = constraints.maxHeight.toFloat()
+                Box(Modifier.fillMaxWidth().offset(y = with(androidx.compose.ui.platform.LocalDensity.current) { (h * captionY).toDp() })
+                    .background(Color(0x99000000)).pointerInput(Unit) { detectVerticalDragGestures { _, d -> captionY = (captionY + d / h).coerceIn(0.08f, 0.88f) } }
+                    .clickable { editingText = true }.padding(vertical = 10.dp, horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                    if (editingText) {
+                        val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                        LaunchedEffect(Unit) { focus.requestFocus() }
+                        androidx.compose.foundation.text.BasicTextField(caption, { caption = it.take(80) }, Modifier.fillMaxWidth().focusRequester(focus),
+                            textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White), singleLine = true,
+                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { editingText = false }))
+                    } else Text(caption, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        Row(Modifier.statusBarsPadding().padding(14.dp)) {
+            CamTool(Icons.Rounded.Close, "Discard", onDiscard)
+            Spacer(Modifier.weight(1f))
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                CamTool(Icons.Rounded.TextFields, "Add text") { editingText = !editingText }
+                CamTool(Icons.Rounded.Download, "Save") {
+                    scope.launch { val ok = withContext(Dispatchers.IO) { saveToGallery(ctx, render()) }; android.widget.Toast.makeText(ctx, if (ok) "Saved to Photos" else "Couldn't save", android.widget.Toast.LENGTH_SHORT).show() }
+                }
+            }
+        }
+        Text(FILTERS[filter].first, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 22.dp).clip(CircleShape).background(Color(0x55000000)).padding(horizontal = 12.dp, vertical = 6.dp))
+        Row(Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(16.dp, 0.dp, 16.dp, 104.dp)) {
+            Text("Story +", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.clip(CircleShape).background(if (toStory) RC.Accent else Color(0x66000000)).clickable { toStory = !toStory }.padding(horizontal = 16.dp, vertical = 12.dp))
+        }
         Row(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp, 0.dp, 16.dp, 96.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.clip(CircleShape).background(RC.Accent).clickable { if (selected.isNotEmpty() && !picking) send() else picking = true }.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.clip(CircleShape).background(RC.Accent).clickable { if ((selected.isNotEmpty() || toStory) && !picking) send() else picking = true }.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (selected.isNotEmpty()) "Send" else "Send to", color = RC.OnAccent, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(8.dp))
                 Icon(Icons.AutoMirrored.Rounded.Send, null, tint = RC.OnAccent, modifier = Modifier.size(18.dp))
@@ -194,6 +242,45 @@ private fun ShotPreview(store: Store, nav: Nav, bmp: Bitmap, onDiscard: () -> Un
         }
     }
 }
+
+/** Lenses: color filters you swipe through on a Flick. */
+private val FILTERS: List<Pair<String, FloatArray?>> = listOf(
+    "Normal" to null,
+    "Warm" to floatArrayOf(1.12f, 0f, 0f, 0f, 12f, 0f, 1.02f, 0f, 0f, 4f, 0f, 0f, 0.88f, 0f, -8f, 0f, 0f, 0f, 1f, 0f),
+    "Cool" to floatArrayOf(0.9f, 0f, 0f, 0f, -6f, 0f, 1f, 0f, 0f, 2f, 0f, 0f, 1.15f, 0f, 12f, 0f, 0f, 0f, 1f, 0f),
+    "Mono" to floatArrayOf(0.33f, 0.59f, 0.11f, 0f, 0f, 0.33f, 0.59f, 0.11f, 0f, 0f, 0.33f, 0.59f, 0.11f, 0f, 0f, 0f, 0f, 0f, 1f, 0f),
+    "Vivid" to floatArrayOf(1.35f, -0.17f, -0.17f, 0f, 0f, -0.17f, 1.35f, -0.17f, 0f, 0f, -0.17f, -0.17f, 1.35f, 0f, 0f, 0f, 0f, 0f, 1f, 0f),
+    "Vintage" to floatArrayOf(0.62f, 0.32f, 0.1f, 0f, 18f, 0.35f, 0.62f, 0.08f, 0f, 10f, 0.27f, 0.27f, 0.45f, 0f, 0f, 0f, 0f, 0f, 1f, 0f),
+    "Violet" to floatArrayOf(1.05f, 0f, 0.08f, 0f, 10f, 0f, 0.92f, 0f, 0f, 0f, 0.1f, 0f, 1.18f, 0f, 18f, 0f, 0f, 0f, 1f, 0f),
+)
+
+private fun burn(src: Bitmap, matrix: FloatArray?, caption: String, y: Float): Bitmap {
+    if (matrix == null && caption.isBlank()) return src
+    val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+    val c = android.graphics.Canvas(out)
+    val p = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+    if (matrix != null) p.colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(matrix))
+    c.drawBitmap(src, 0f, 0f, p)
+    if (caption.isNotBlank()) {
+        val ts = src.width * 0.052f
+        val top = src.height * y
+        c.drawRect(0f, top, src.width.toFloat(), top + ts * 2.1f, android.graphics.Paint().apply { color = 0x99000000.toInt() })
+        val tp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE; textSize = ts; textAlign = android.graphics.Paint.Align.CENTER; isFakeBoldText = true }
+        c.drawText(caption, src.width / 2f, top + ts * 1.42f, tp)
+    }
+    return out
+}
+
+private fun saveToGallery(ctx: android.content.Context, bmp: Bitmap): Boolean = try {
+    val values = android.content.ContentValues().apply {
+        put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "Relay_${System.currentTimeMillis()}.jpg")
+        put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+        if (android.os.Build.VERSION.SDK_INT >= 29) put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Relay")
+    }
+    val uri = ctx.contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
+    ctx.contentResolver.openOutputStream(uri)!!.use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+    true
+} catch (_: Exception) { false }
 
 @Composable
 private fun PickRow(on: Boolean, onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
