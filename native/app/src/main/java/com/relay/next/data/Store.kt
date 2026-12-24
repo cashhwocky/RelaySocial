@@ -153,7 +153,7 @@ class Store(private val context: Context) {
     private suspend fun directory(cid: String, force: Boolean = false): TextKeys.Directory {
         val cached = directories[cid]
         if (!force && cached != null && System.currentTimeMillis() - cached.first < 60000) return cached.second
-        val d = keys.directory(cid)
+        val d = try { keys.directory(cid) } catch (e: ApiError) { if (e.message == "DEVICE_LIMIT") deviceLimit = true; throw e }
         directories[cid] = System.currentTimeMillis() to d
         return d
     }
@@ -168,7 +168,7 @@ class Store(private val context: Context) {
         } catch (_: Exception) {}
         var dir: TextKeys.Directory? = null
         if (rows.any { it.optJSONObject("e2ee") != null }) {
-            dir = try { directory(cid) } catch (_: Exception) { null }
+            dir = try { directory(cid) } catch (e: Exception) { if (e.message == "DEVICE_LIMIT") deviceLimit = true; null }
             val d0 = dir
             if (d0 != null && rows.any { m -> m.optJSONObject("e2ee") != null && !d0.senders.containsKey(m.str("e2ee_sender")) })
                 dir = try { directory(cid, force = true) } catch (_: Exception) { d0 }
@@ -286,6 +286,23 @@ class Store(private val context: Context) {
     }
 
     val unread: Int get() = chats.count { it.isNew }
+
+    data class TextDevice(val id: String, val label: String, val createdAt: Instant)
+    var deviceLimit by mutableStateOf(false)
+    var devices by mutableStateOf<List<TextDevice>>(emptyList())
+
+    suspend fun loadDevices() {
+        devices = api.get("relay_text_devices", mapOf("select" to "id,label,created_at", "user_id" to "eq.$uid", "revoked_at" to "is.null", "order" to "created_at.asc")).objects()
+            .map { TextDevice(it.str("id"), it.str("label"), parseTime(it.str("created_at"))) }
+    }
+
+    /** Removes an old phone/browser from future encrypted texts so this phone can be added. */
+    suspend fun removeDevice(id: String) {
+        api.rpc("revoke_text_device", JSONObject().put("p_id", id))
+        directories.clear()
+        loadDevices()
+        if (devices.size < 4) deviceLimit = false
+    }
 
     data class Spot(val userId: String, val lat: Double, val lng: Double, val at: Instant, val sharing: Boolean)
     var spots by mutableStateOf<List<Spot>>(emptyList())

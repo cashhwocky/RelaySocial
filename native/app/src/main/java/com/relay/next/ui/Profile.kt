@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.relay.next.RelayService
 import com.relay.next.data.Store
+import kotlinx.coroutines.launch
 
 data class Trophy(val emoji: String, val name: String, val earned: Boolean)
 
@@ -127,6 +128,8 @@ fun SettingsScreen(store: Store, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("relay-settings", android.content.Context.MODE_PRIVATE) }
     var notify by remember { mutableStateOf(prefs.getBoolean("notify", true)) }
+    var showDevices by remember { mutableStateOf(false) }
+    if (showDevices) DevicesSheet(store) { showDevices = false }
     Column(Modifier.fillMaxSize().background(RC.Bg).verticalScroll(rememberScrollState())) {
         Row(Modifier.statusBarsPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClose) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = RC.Text) }
@@ -140,7 +143,7 @@ fun SettingsScreen(store: Store, onClose: () -> Unit) {
         }
         Group("ACCOUNT") {
             SRow("Username", "@" + (store.me?.username ?: "")) {}
-            SRow("Encryption", "Chats are end-to-end encrypted on this phone") {}
+            SRow("Encryption devices", "Phones and browsers that can read your chats") { TextButton({ showDevices = true }) { Text("Manage", color = RC.Accent, fontWeight = FontWeight.Bold) } }
         }
         Group("ABOUT") {
             SRow("Relay", "Beta · made by Alex Desrosier") {}
@@ -163,5 +166,39 @@ private fun SRow(title: String, sub: String, trailing: @Composable () -> Unit) {
             Text(sub, color = RC.Muted, fontSize = 13.sp)
         }
         trailing()
+    }
+}
+
+/** Shown when the account already has 4 encryption devices: pick old ones to remove. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DevicesSheet(store: Store, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var error by remember { mutableStateOf<String?>(null) }
+    var confirm by remember { mutableStateOf<Store.TextDevice?>(null) }
+    LaunchedEffect(Unit) { try { store.loadDevices() } catch (e: Exception) { error = e.message } }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = RC.Bg) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(20.dp, 0.dp, 20.dp, 20.dp)) {
+            Text("Encryption devices", color = RC.Text, fontSize = 22.sp, fontWeight = FontWeight.Black)
+            Text(if (store.deviceLimit) "Your account can have 4 devices for encrypted chats, and it's full. Remove one you don't use anymore so this phone can join."
+                else "Phones and browsers that can read your encrypted chats.", color = RC.Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
+            store.devices.forEach { d ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(16.dp)).background(RC.Surface).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(d.label, color = RC.Text, fontWeight = FontWeight.SemiBold)
+                        Text("Added " + d.createdAt.atZone(java.time.ZoneId.systemDefault()).toLocalDate(), color = RC.Muted, fontSize = 12.sp)
+                    }
+                    TextButton({ confirm = d }) { Text("Remove", color = RC.Flick, fontWeight = FontWeight.Bold) }
+                }
+            }
+            error?.let { Text(it, color = RC.Flick, modifier = Modifier.padding(top = 8.dp)) }
+        }
+    }
+    confirm?.let { d ->
+        AlertDialog(onDismissRequest = { confirm = null }, containerColor = RC.Surface,
+            title = { Text("Remove \"${d.label}\"?", color = RC.Text) },
+            text = { Text("That device won't be able to read new encrypted chats. It can't be undone, but the device can sign in again and set up fresh.", color = RC.Muted) },
+            confirmButton = { TextButton({ val id = d.id; confirm = null; scope.launch { try { store.removeDevice(id) } catch (e: Exception) { error = e.message } } }) { Text("Remove", color = RC.Flick, fontWeight = FontWeight.Bold) } },
+            dismissButton = { TextButton({ confirm = null }) { Text("Cancel", color = RC.Text) } })
     }
 }

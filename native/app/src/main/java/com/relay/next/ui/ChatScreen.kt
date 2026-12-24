@@ -79,7 +79,7 @@ fun ChatScreen(store: Store, nav: Nav, cid: String) {
 
     LaunchedEffect(cid) {
         while (true) {
-            try { store.loadChat(cid); error = null } catch (e: Exception) { error = e.message }
+            try { store.loadChat(cid); error = null } catch (e: Exception) { error = if (e.message == "DEVICE_LIMIT") null else e.message }
             delay(2000)
         }
     }
@@ -244,7 +244,7 @@ private fun DayLabel(m: Message) {
 private fun doSend(store: Store, cid: String, text: String, scope: kotlinx.coroutines.CoroutineScope, clear: () -> Unit, fail: (String) -> Unit) {
     if (text.isBlank()) return
     clear()
-    scope.launch { try { store.sendText(cid, text) } catch (e: Exception) { fail(e.message ?: "Couldn't send.") } }
+    scope.launch { try { store.sendText(cid, text) } catch (e: Exception) { fail(if (e.message == "DEVICE_LIMIT") "Remove an old device to send encrypted chats" else e.message ?: "Couldn't send.") } }
 }
 
 /** Snapchat-style message: name label, then text beside a thin colored line. */

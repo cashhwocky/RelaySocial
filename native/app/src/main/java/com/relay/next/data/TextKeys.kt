@@ -33,7 +33,12 @@ class TextKeys(context: Context, private val api: Api) {
             dev
         }
         if (registeredFor != owner) {
-            api.rpc("register_text_device", JSONObject().put("p_id", d.id).put("p_public_key", d.publicHex).put("p_label", "Android (new app)"))
+            try {
+                api.rpc("register_text_device", JSONObject().put("p_id", d.id).put("p_public_key", d.publicHex).put("p_label", "Android (new app)"))
+            } catch (e: ApiError) {
+                if (e.message?.contains("Device limit", ignoreCase = true) == true) throw ApiError("DEVICE_LIMIT", 409)
+                throw e
+            }
             registeredFor = owner
         }
         return d

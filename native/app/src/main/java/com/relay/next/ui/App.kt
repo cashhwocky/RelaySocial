@@ -110,6 +110,7 @@ fun RelayApp(store: Store, openChat: MutableState<String?> = mutableStateOf(null
             AnimatedVisibility(nav.editProfile, enter = androidx.compose.animation.slideInVertically { it } + fadeIn(), exit = androidx.compose.animation.slideOutVertically { it } + fadeOut()) { ProfileEditor(store) { nav.editProfile = false } }
             AnimatedVisibility(nav.settings, enter = slideInHorizontally { it } + fadeIn(), exit = slideOutHorizontally { it } + fadeOut()) { SettingsScreen(store) { nav.settings = false; if (!store.signedIn) nav.me = false } }
             if (nav.newChat) NewChatSheet(store, nav) { nav.newChat = false }
+            if (store.deviceLimit) DevicesSheet(store) { store.deviceLimit = false }
             if (nav.addFriends) AddFriendsSheet(store, nav) { nav.addFriends = false }
             nav.friendCard?.let { id -> FriendCardSheet(store, nav, id) { nav.friendCard = null } }
         }
