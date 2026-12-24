@@ -45,7 +45,8 @@ class Api(context: Context) {
     }
 
     private fun adopt(j: JSONObject) {
-        val access = j.optString("access_token"), refresh = j.optString("refresh_token")
+        val access = j.optString("access_token")
+        val refresh = j.optString("refresh_token")
         val user = j.optJSONObject("user")?.optString("id").orEmpty()
         if (access.isEmpty() || refresh.isEmpty() || user.isEmpty()) throw ApiError("Login failed.")
         val exp = if (j.has("expires_at")) j.getLong("expires_at") else System.currentTimeMillis() / 1000 + j.optLong("expires_in", 3600)
