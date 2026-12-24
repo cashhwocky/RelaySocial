@@ -48,3 +48,101 @@ function petSvg(kind,color){
  const eyeSvg=eyes?(kind==="panda"?'<circle cx="26.5" cy="30" r="1.7" fill="#fff"/><circle cx="37.5" cy="30" r="1.7" fill="#fff"/>':'<ellipse cx="26.5" cy="30" rx="2.3" ry="2.7" fill="'+ink+'"/><ellipse cx="37.5" cy="30" rx="2.3" ry="2.7" fill="'+ink+'"/><circle cx="27.3" cy="29" r=".8" fill="#fff"/><circle cx="38.3" cy="29" r=".8" fill="#fff"/>'):"";
  return '<svg viewBox="0 0 64 64" aria-hidden="true">'+back+'<ellipse cx="32" cy="48" rx="15" ry="11" fill="'+c+'"/><ellipse cx="32" cy="50" rx="8.5" ry="6.5" fill="'+(kind==="panda"?"#fff":l)+'" opacity=".85"/><ellipse cx="25" cy="58.5" rx="4.5" ry="2.6" fill="'+(kind==="panda"?ink:d)+'"/><ellipse cx="39" cy="58.5" rx="4.5" ry="2.6" fill="'+(kind==="panda"?ink:d)+'"/>'+head+(kind!=="frog"?'<ellipse cx="22" cy="35" rx="3" ry="1.8" fill="'+pink+'" opacity=".55"/><ellipse cx="42" cy="35" rx="3" ry="1.8" fill="'+pink+'" opacity=".55"/>':"")+eyeSvg+front+'</svg>';
 }
+// Relay avatars v2: shaded, Bitmoji-style head-and-shoulders portraits.
+// Same config as v1 (normalizeAvatar), so everyone's saved avatar carries over.
+let av2Seq=0;
+function av2Shade(hex,amt){const n=parseInt(hex.slice(1),16);let r=(n>>16)+amt,g=(n>>8&255)+amt,b=(n&255)+amt;r=Math.max(0,Math.min(255,r));g=Math.max(0,Math.min(255,g));b=Math.max(0,Math.min(255,b));return "#"+((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1);}
+function av2Mix(a,b,t){const x=parseInt(a.slice(1),16),y=parseInt(b.slice(1),16);const c=i=>Math.round(((x>>i)&255)*(1-t)+((y>>i)&255)*t);return "#"+((1<<24)+(c(16)<<16)+(c(8)<<8)+c(0)).toString(16).slice(1);}
+function avatarSvg2(v){
+ const id="a2"+(++av2Seq),sk=v.skin,skD=av2Shade(sk,-34),skL=av2Shade(sk,26),hr=v.hair,hrD=av2Shade(hr,-30),hrL=av2Shade(hr,40),sh=v.shirt,shD=av2Shade(sh,-38),shL=av2Shade(sh,24);
+ const lip=av2Mix(sk,"#c4535e",.45),lipD=av2Shade(lip,-35),blush=av2Mix(sk,"#ff6b7a",.5),eye=v.eyeColor||"#3a2a22";
+ const defs='<defs>'
+  +'<radialGradient id="'+id+'f" cx="42%" cy="36%" r="70%"><stop offset="0" stop-color="'+skL+'"/><stop offset=".6" stop-color="'+sk+'"/><stop offset="1" stop-color="'+skD+'"/></radialGradient>'
+  +'<linearGradient id="'+id+'n" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="'+skD+'"/><stop offset="1" stop-color="'+sk+'"/></linearGradient>'
+  +'<linearGradient id="'+id+'s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="'+shL+'"/><stop offset="1" stop-color="'+shD+'"/></linearGradient>'
+  +'<linearGradient id="'+id+'h" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="'+hrL+'"/><stop offset=".45" stop-color="'+hr+'"/><stop offset="1" stop-color="'+hrD+'"/></linearGradient>'
+  +'<radialGradient id="'+id+'i" cx="50%" cy="40%" r="60%"><stop offset="0" stop-color="'+av2Shade(eye,50)+'"/><stop offset="1" stop-color="'+av2Shade(eye,-20)+'"/></radialGradient>'
+  +'<radialGradient id="'+id+'bg" cx="50%" cy="30%" r="80%"><stop offset="0" stop-color="'+av2Shade(v.background,30)+'"/><stop offset="1" stop-color="'+av2Shade(v.background,-25)+'"/></radialGradient>'
+  +'<clipPath id="'+id+'c"><circle cx="50" cy="50" r="50"/></clipPath></defs>';
+ // Face geometry: centre (50,44), half width ~17, chin ~64.
+ const faces={round:'M33 42c0-12 7.5-19 17-19s17 7 17 19c0 13-7 23-17 23s-17-10-17-23Z',oval:'M34 42c0-12 7-20 16-20s16 8 16 20c0 14-6.5 24-16 24s-16-10-16-24Z',square:'M33 40c0-11 7-18 17-18s17 7 17 18v6c0 11-7 19-17 19s-17-8-17-19Z',heart:'M33 40c0-11 7.5-18 17-18s17 7 17 18c0 10-6 21-17 25c-11-4-17-15-17-25Z'};
+ const face=faces[v.faceShape]||faces.round;
+ // Torso + outfit
+ const torso='<path d="M14 100c1-17 13-26 36-26s35 9 36 26Z" fill="url(#'+id+'s)"/>';
+ const outfits={
+  tee:'<path d="M41 74c2 5 5.5 7 9 7s7-2 9-7" fill="none" stroke="'+shD+'" stroke-width="2"/>',
+  hoodie:'<path d="M28 80c3-6 12-9 22-9s19 3 22 9c-6 4-14 6-22 6s-16-2-22-6Z" fill="'+shD+'" opacity=".55"/><path d="M45 82v10M55 82v10" stroke="#f3f3f3" stroke-width="1.4" stroke-linecap="round"/><circle cx="45" cy="92.5" r="1.2" fill="#f3f3f3"/><circle cx="55" cy="92.5" r="1.2" fill="#f3f3f3"/>',
+  jacket:'<path d="M42 74l8 13 8-13" fill="#f4f4f4"/><path d="M38 75l12 25M62 75l-12 25" stroke="'+shD+'" stroke-width="2.4"/><path d="M42 74l-6 9 6 3M58 74l6 9-6 3" fill="'+shD+'"/>',
+  jersey:'<path d="M40 74c3 6 6 8 10 8s7-2 10-8" fill="none" stroke="#fff" stroke-width="2.4"/><text x="50" y="97" font-family="Arial Black,Arial" font-weight="900" font-size="11" text-anchor="middle" fill="#fff" opacity=".9">23</text>',
+  turtleneck:'<path d="M40 70c0-2 4-3 10-3s10 1 10 3v8c-3 2-6 3-10 3s-7-1-10-3Z" fill="'+sh+'"/><path d="M40 72h20M40 75h20" stroke="'+shD+'" stroke-width=".9" opacity=".6"/>'};
+ const neck='<path d="M43 60h14v14c-2 3-4.5 4.5-7 4.5s-5-1.5-7-4.5Z" fill="url(#'+id+'n)"/><path d="M43 66c3 2.5 11 2.5 14 0v-3H43Z" fill="'+skD+'" opacity=".5"/>';
+ // Back hair (behind head)
+ const backs={long:'<path d="M30 42c0-15 8-23 20-23s20 8 20 23v34c-4 3-9 4-13 3V54H43v25c-4 1-9 0-13-3Z" fill="url(#'+id+'h)"/>',
+  ponytail:'<path d="M64 32c9 2 12 12 9 24-1 6-5 10-9 11 3-9 3-20 0-35Z" fill="url(#'+id+'h)"/>',
+  braids:'<path d="M33 44v30M67 44v30" stroke="'+hr+'" stroke-width="7" stroke-linecap="round" stroke-dasharray="5 2"/>',
+  afro:'<circle cx="50" cy="36" r="27" fill="url(#'+id+'h)"/><circle cx="31" cy="44" r="9" fill="'+hr+'"/><circle cx="69" cy="44" r="9" fill="'+hr+'"/>',
+  bun:'<circle cx="50" cy="17" r="8" fill="url(#'+id+'h)"/>',curls:'<path d="M30 46c-4-6-3-14 2-18 0-8 9-13 18-11 9-2 18 3 18 11 5 4 6 12 2 18Z" fill="url(#'+id+'h)"/>'};
+ const ears='<ellipse cx="32.6" cy="46" rx="3.6" ry="5.2" fill="'+sk+'"/><ellipse cx="67.4" cy="46" rx="3.6" ry="5.2" fill="'+sk+'"/><path d="M32 43.5c1.4 1 1.6 3.4.4 5M68 43.5c-1.4 1-1.6 3.4-.4 5" stroke="'+skD+'" stroke-width="1" fill="none"/>';
+ const head='<path d="'+face+'" fill="url(#'+id+'f)"/>'
+  +'<path d="'+face+'" fill="none" stroke="'+skD+'" stroke-width=".6" opacity=".5"/>'
+  +(v.freckles?'<g fill="'+av2Shade(sk,-55)+'" opacity=".55"><circle cx="40" cy="50" r=".7"/><circle cx="42.5" cy="51.5" r=".6"/><circle cx="39" cy="52.5" r=".6"/><circle cx="60" cy="50" r=".7"/><circle cx="57.5" cy="51.5" r=".6"/><circle cx="61" cy="52.5" r=".6"/></g>':'')
+  +'<ellipse cx="39.5" cy="52.5" rx="4.2" ry="2.6" fill="'+blush+'" opacity="'+(v.blush?.55:.22)+'"/><ellipse cx="60.5" cy="52.5" rx="4.2" ry="2.6" fill="'+blush+'" opacity="'+(v.blush?.55:.22)+'"/>';
+ // Eyes
+ const eyeOpen=(cx)=>'<path d="M'+(cx-5)+' 45c1.6-2.6 3.4-3.6 5-3.6s3.4 1 5 3.6c-1.6 2.2-3.4 3.1-5 3.1s-3.4-.9-5-3.1Z" fill="#fff"/>'
+  +'<circle cx="'+cx+'" cy="45" r="2.7" fill="url(#'+id+'i)"/><circle cx="'+cx+'" cy="45" r="1.3" fill="#141012"/><circle cx="'+(cx+.9)+'" cy="44.1" r=".8" fill="#fff"/>'
+  +'<path d="M'+(cx-5.3)+' 45c1.7-2.9 3.5-3.9 5.3-3.9s3.6 1 5.3 3.9" fill="none" stroke="#2a1d1a" stroke-width="1.1" stroke-linecap="round"/>';
+ const closed=(cx,up)=>'<path d="M'+(cx-4.5)+' 45.5c1.5 '+(up?'-2.4':'1.8')+' 3 '+(up?'-3':'2.4')+' 4.5 '+(up?'-3':'2.4')+'s3 '+(up?'.6':'-.6')+' 4.5 '+(up?'3':'-2.4')+'" fill="none" stroke="#2a1d1a" stroke-width="1.3" stroke-linecap="round"/>';
+ const eyesMap={normal:eyeOpen(42.5)+eyeOpen(57.5),
+  happy:closed(42.5,true)+closed(57.5,true),
+  wink:eyeOpen(42.5)+closed(57.5,true),
+  sleepy:'<path d="M37.5 45.5h10M52.5 45.5h10" stroke="#2a1d1a" stroke-width="1.3" stroke-linecap="round"/>'+'<path d="M38 45.5c1.5 1.6 3 2.2 4.5 2.2s3-.6 4.5-2.2M53 45.5c1.5 1.6 3 2.2 4.5 2.2s3-.6 4.5-2.2" fill="#fff" stroke="none"/>',
+  lashes:eyeOpen(42.5)+eyeOpen(57.5)+'<path d="M37 43.2l-1.6-1.4M38.4 42.2l-1-1.7M62.9 43.2l1.6-1.4M61.5 42.2l1-1.7" stroke="#2a1d1a" stroke-width=".9" stroke-linecap="round"/>',
+  wide:eyeOpen(42.5).replace('r="2.7"','r="3"')+eyeOpen(57.5).replace('r="2.7"','r="3"')};
+ const eyes=eyesMap[v.eyes]||eyesMap.normal;
+ const browY=v.brows==="raised"?38.6:40,bw=v.brows==="bold"?2.4:1.6;
+ const brows=v.brows==="none"?"":'<path d="M37 '+(browY+1)+'c2-1.8 5-2.4 9-1.2M63 '+(browY+1)+'c-2-1.8-5-2.4-9-1.2" fill="none" stroke="'+hrD+'" stroke-width="'+bw+'" stroke-linecap="round"/>';
+ const nose='<path d="M50 46.5c-.6 3-1.6 5-2.6 6.2c1.4.9 3.8.9 5.2 0" fill="none" stroke="'+skD+'" stroke-width="1" stroke-linecap="round" opacity=".8"/><ellipse cx="51" cy="49" rx="1.2" ry="2.6" fill="'+skL+'" opacity=".45"/>';
+ const mouths={
+  smile:'<path d="M44 56.5c2 2.6 4 3.6 6 3.6s4-1 6-3.6" fill="none" stroke="'+lipD+'" stroke-width="1.6" stroke-linecap="round"/><path d="M46 58.6c1.3.9 2.6 1.3 4 1.3s2.7-.4 4-1.3" fill="none" stroke="'+lip+'" stroke-width="1.2" stroke-linecap="round"/>',
+  grin:'<path d="M43.5 55.5c2 4.5 4.4 6 6.5 6s4.5-1.5 6.5-6Z" fill="#5a1f26"/><path d="M44.6 56.3h10.8c-.3 1.2-.8 1.9-1.4 2.2h-8c-.6-.3-1.1-1-1.4-2.2Z" fill="#fff"/><path d="M43.5 55.5c2 4.5 4.4 6 6.5 6s4.5-1.5 6.5-6" fill="none" stroke="'+lipD+'" stroke-width="1.1" stroke-linecap="round"/>',
+  open:'<ellipse cx="50" cy="57.6" rx="3.4" ry="3" fill="#5a1f26"/><ellipse cx="50" cy="59.2" rx="2.2" ry="1.2" fill="#e06b7a"/><ellipse cx="50" cy="57.6" rx="3.4" ry="3" fill="none" stroke="'+lipD+'" stroke-width="1"/>',
+  smirk:'<path d="M45 57.4c3 1 6.5.6 10-2" fill="none" stroke="'+lipD+'" stroke-width="1.6" stroke-linecap="round"/>',
+  neutral:'<path d="M45.5 57.4h9" stroke="'+lipD+'" stroke-width="1.6" stroke-linecap="round"/><path d="M47 58.8h6" stroke="'+lip+'" stroke-width="1.1" stroke-linecap="round"/>',
+  tongue:'<path d="M43.5 55.5c2 4 4.4 5.4 6.5 5.4s4.5-1.4 6.5-5.4Z" fill="#5a1f26"/><path d="M47 58.4c0 3.4 1.2 5 3 5s3-1.6 3-5Z" fill="#e8667a"/><path d="M43.5 55.5c2 4 4.4 5.4 6.5 5.4s4.5-1.4 6.5-5.4" fill="none" stroke="'+lipD+'" stroke-width="1.1"/>'};
+ const mouth=mouths[v.mouth]||mouths.smile;
+ const fh={none:"",stubble:'<path d="'+face+'" fill="'+hrD+'" opacity=".16"/><path d="M38 52c2 8 6 12 12 12s10-4 12-12c-3 4-7 6-12 6s-9-2-12-6Z" fill="'+hrD+'" opacity=".28"/>',
+  mustache:'<path d="M43 55.2c2-2.2 4.8-2 7-.6c2.2-1.4 5-1.6 7 .6c-2.4 1.4-4.6 1.2-7 0c-2.4 1.2-4.6 1.4-7 0Z" fill="'+hrD+'"/>',
+  beard:'<path d="M35 47c0 12 6 19 15 19s15-7 15-19c-1 4-3 7-5 8-2-2-5-2.6-10-2.6s-8 .6-10 2.6c-2-1-4-4-5-8Z" fill="url(#'+id+'h)"/><path d="M44 55.6c2-1.6 4-1.6 6-.6c2-1 4-1 6 .6" fill="none" stroke="'+hrD+'" stroke-width="1.6"/>',
+  goatee:'<path d="M45.5 60c1 3 2.6 4.6 4.5 4.6s3.5-1.6 4.5-4.6c-1.5.8-3 1.2-4.5 1.2s-3-.4-4.5-1.2Z" fill="'+hrD+'"/><path d="M44 55.4c2-1.6 4-1.4 6-.4c2-1 4-1.2 6 .4" fill="none" stroke="'+hrD+'" stroke-width="1.4"/>'};
+ // Front hair
+ const g='url(#'+id+'h)';
+ const fronts={
+  wave:'<path d="M32 42c-1-13 7-21 18-21s19 8 18 21c-3-6-7-9-11-10c-5 4-13 6-21 5c-2 1-3 3-4 5Z" fill="'+g+'"/><path d="M44 25c4-1 9 0 12 2" stroke="'+hrL+'" stroke-width="1.2" fill="none" opacity=".6" stroke-linecap="round"/>',
+  crop:'<path d="M33 40c0-12 7-18 17-18s17 6 17 18c-2-4-4-6-6-7c-6 2-16 2-22 0c-2 1-4 3-6 7Z" fill="'+g+'"/><path d="M40 27h20" stroke="'+hrL+'" stroke-width="1" opacity=".5" stroke-linecap="round"/>',
+  bun:'<path d="M33 41c0-12 7-19 17-19s17 7 17 19c-3-5-8-8-17-8s-14 3-17 8Z" fill="'+g+'"/>',
+  curls:'<g fill="'+g+'"><circle cx="38" cy="30" r="6"/><circle cx="46" cy="25.5" r="6.4"/><circle cx="55" cy="25.5" r="6.4"/><circle cx="62.5" cy="30.5" r="6"/><circle cx="34" cy="37" r="4.6"/><circle cx="66" cy="37" r="4.6"/></g>',
+  side:'<path d="M32 43c-1-14 7-22 18-22s19 7 18 19c-6-3-14-4-22-1c-6 2-10 3-14 4Z" fill="'+g+'"/><path d="M46 25c6 0 13 3 17 9" stroke="'+hrL+'" stroke-width="1.2" fill="none" opacity=".55"/>',
+  buzz:'<path d="M33.5 40c0-11 7-17.5 16.5-17.5s16.5 6.5 16.5 17.5c-3-4-9-6.5-16.5-6.5s-13.5 2.5-16.5 6.5Z" fill="'+hr+'" opacity=".8"/>',
+  long:'<path d="M32 44c-1-15 7-23 18-23s19 8 18 23c-2-8-6-12-11-13c-3 3-9 5-15 5c-4 0-7 2-10 8Z" fill="'+g+'"/>',
+  afro:'<path d="M31 40c2-9 10-14 19-14s17 5 19 14c-5-4-11-6-19-6s-14 2-19 6Z" fill="'+hrD+'" opacity=".55"/>',
+  braids:'<path d="M33 41c0-12 7-19 17-19s17 7 17 19c-3-5-8-8-17-8s-14 3-17 8Z" fill="'+g+'"/><path d="M50 22v11M43 23.5l2 9.5M57 23.5l-2 9.5" stroke="'+hrD+'" stroke-width=".9" opacity=".6"/>',
+  spiky:'<path d="M33 40l1-9 4 3 2-9 5 5 5-8 4 8 5-6 2 8 5-2-1 10c-4-4-10-6-17-6s-12 2-15 6Z" fill="'+g+'"/>',
+  ponytail:'<path d="M33 41c0-12 7-19 17-19s17 7 17 19c-3-5-8-8-17-8s-14 3-17 8Z" fill="'+g+'"/><path d="M64 31c1.6.6 2.4 1.6 2.6 2.8" stroke="'+av2Shade(v.background,-40)+'" stroke-width="2.2" stroke-linecap="round"/>',
+  bald:'<ellipse cx="44" cy="28" rx="5" ry="2" fill="#fff" opacity=".22"/>'};
+ const hats={none:"",
+  cap:'<path d="M31 37c0-12 8-18 19-18s19 6 19 18c-6-2-13-3-19-3s-13 1-19 3Z" fill="'+(v.hatColor||"#ff6a3d")+'"/><path d="M48 35c10-1 19 1 25 4c-2 1.6-6 2-10 1.6c-5-.6-10-1-15-.6Z" fill="'+av2Shade(v.hatColor||"#ff6a3d",-30)+'"/><circle cx="50" cy="19.5" r="1.6" fill="'+av2Shade(v.hatColor||"#ff6a3d",-30)+'"/>',
+  beanie:'<path d="M31 38c0-13 8-20 19-20s19 7 19 20Z" fill="'+(v.hatColor||"#ff6a3d")+'"/><rect x="30" y="34" width="40" height="7" rx="3.5" fill="'+av2Shade(v.hatColor||"#ff6a3d",-25)+'"/><circle cx="50" cy="16.5" r="4" fill="'+av2Shade(v.hatColor||"#ff6a3d",20)+'"/>',
+  bucket:'<path d="M35 34c0-10 6-15 15-15s15 5 15 15Z" fill="'+(v.hatColor||"#ff6a3d")+'"/><path d="M27 37c4-4 13-5 23-5s19 1 23 5c-6 1-14 1.6-23 1.6s-17-.6-23-1.6Z" fill="'+av2Shade(v.hatColor||"#ff6a3d",-22)+'"/>',
+  headband:'<path d="M33 35c5-3 11-4.5 17-4.5s12 1.5 17 4.5v3.4c-5-3-11-4.4-17-4.4s-12 1.4-17 4.4Z" fill="'+(v.hatColor||"#ff6a3d")+'"/>',
+  crown:'<path d="M36 27l3-9 6 6 5-9 5 9 6-6 3 9Z" fill="#ffd23f" stroke="#e0a800" stroke-width=".8"/><circle cx="50" cy="23" r="1.4" fill="#ff3b5c"/>'};
+ const lens=v.glasses==="sunnies"?'#1d1d22':'none';
+ const glasses={none:"",
+  round:'<g fill="'+lens+'" stroke="#1b1b1f" stroke-width="1.3"><circle cx="42.5" cy="45" r="5.6"/><circle cx="57.5" cy="45" r="5.6"/></g><path d="M48.1 45h3.8" stroke="#1b1b1f" stroke-width="1.3"/><path d="M39 42.5l2-1.4" stroke="#fff" stroke-width=".9" opacity=".7"/>',
+  square:'<g fill="'+lens+'" stroke="#1b1b1f" stroke-width="1.4"><rect x="36.5" y="40.5" width="12" height="9" rx="2.4"/><rect x="51.5" y="40.5" width="12" height="9" rx="2.4"/></g><path d="M48.5 44.5h3" stroke="#1b1b1f" stroke-width="1.4"/>',
+  sunnies:'<path d="M36 41.5h12.5c0 5-2.6 8-6.2 8s-6.3-3-6.3-8ZM51.5 41.5H64c0 5-2.6 8-6.3 8s-6.2-3-6.2-8Z" fill="#141418"/><path d="M48.5 42.6h3" stroke="#141418" stroke-width="1.4"/><path d="M38.5 43l2.2 1.8M54 43l2.2 1.8" stroke="#fff" stroke-width=".9" opacity=".5"/>',
+  star:'<g fill="#ffd23f" stroke="#e0a800" stroke-width=".7"><path d="M42.5 38.5l2 4.4 4.7.4-3.6 3 1.2 4.6-4.3-2.6-4.3 2.6 1.2-4.6-3.6-3 4.7-.4Z"/><path d="M57.5 38.5l2 4.4 4.7.4-3.6 3 1.2 4.6-4.3-2.6-4.3 2.6 1.2-4.6-3.6-3 4.7-.4Z"/></g>'};
+ const earrings={none:"",studs:'<circle cx="32.4" cy="51" r="1.2" fill="#f5f5f5"/><circle cx="67.6" cy="51" r="1.2" fill="#f5f5f5"/>',hoops:'<circle cx="32.4" cy="53" r="2.6" fill="none" stroke="#ffd23f" stroke-width="1"/><circle cx="67.6" cy="53" r="2.6" fill="none" stroke="#ffd23f" stroke-width="1"/>'};
+ return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'+defs+'<g clip-path="url(#'+id+'c)"><rect width="100" height="100" fill="url(#'+id+'bg)"/><g transform="translate(50 52) scale(1.2) translate(-50 -48)">'
+  +(backs[v.hairStyle]||"")+torso+(outfits[v.outfit]||outfits.tee)+neck+ears+head+(fh[v.facialHair]||"")+nose+eyes+brows+mouth
+  +(fronts[v.hairStyle]||fronts.wave)+(earrings[v.earrings]||"")+(glasses[v.glasses]||"")+(hats[v.hat]||"")+'</g></g></svg>';
+}

@@ -52,7 +52,7 @@ object Avatars {
                 val iso = js(context) ?: return null
                 try {
                     val arg = JSONObject.quote(json)
-                    val out = iso.evaluateJavaScriptAsync("avatarSvg(normalizeAvatar(JSON.parse($arg)))").await()
+                    val out = iso.evaluateJavaScriptAsync("avatarSvg2(normalizeAvatar(JSON.parse($arg)))").await()
                     svgs.put(json, out); out
                 } catch (_: Throwable) { return null }
             }
